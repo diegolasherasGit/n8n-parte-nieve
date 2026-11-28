@@ -1,7 +1,8 @@
 // Nodo "Preparar correo" (Code, Run Once for All Items)
 // Prepara el aviso por correo. Solo sigue adelante (devuelve un item) si:
 //   - lo ha lanzado la ejecución diaria y hay alertas, o
-//   - lo ha lanzado el webhook "probar correo" (envía aunque no haya alertas, marcado como [Prueba]),
+//   - lo ha lanzado el webhook "probar correo" y está permitido (PERMITIR_PRUEBA_CORREO=true;
+//     envía aunque no haya alertas, marcado como [Prueba]),
 //   - y además hay parte (no es la respuesta de "sin datos") y destinatario (CORREO_DESTINO).
 // Las visitas a la web y al JSON nunca envían correos.
 // Si no, devuelve [] y "Enviar correo" no se ejecuta.
@@ -9,7 +10,7 @@ const cfg = $('Configuracion').first().json;
 const { parte: p, sinDatos } = $input.first().json;
 
 const programado = $('Cada dia 07:30').isExecuted;
-const prueba = $('Webhook probar correo').isExecuted;
+const prueba = $('Webhook probar correo').isExecuted && cfg.correo.permitirPrueba;
 if (!(programado || prueba) || sinDatos || !p || !cfg.correo.destino) return [];
 if (!prueba && !p.hayAlertas) return [];
 

@@ -73,6 +73,9 @@ services:
       # Aviso por correo
       - CORREO_DESTINO=${CORREO_DESTINO:-operaciones@example.com}
       - CORREO_REMITENTE=${CORREO_REMITENTE:-Parte de nieve <avisos@example.com>}
+      # Webhook "probar correo" (no pide contraseña). Activado para la demo; ponlo a false si
+      # n8n es accesible desde fuera o usas un servidor de correo real.
+      - PERMITIR_PRUEBA_CORREO=${PERMITIR_PRUEBA_CORREO:-true}
 
 volumes:
   n8n_data:

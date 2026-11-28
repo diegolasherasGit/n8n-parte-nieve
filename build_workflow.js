@@ -22,7 +22,7 @@ const webhook = (id, webhookId, name, path, pos) => ({
 const ES_WEB = "$('Webhook pagina web').isExecuted";
 const ES_PRUEBA = "$('Webhook probar correo').isExecuted";
 // Respuesta del webhook de prueba: si se envio el correo (o por que no) y el parte.
-const RESPUESTA_PRUEBA = `{ correo: $('Enviar correo').isExecuted ? 'enviado a ' + $('Preparar correo').first().json.para : ($json.sinDatos ? 'no enviado: no hay datos del tiempo' : 'no enviado: falta CORREO_DESTINO'), ver_correos: 'http://localhost:8025 (si usas Mailpit)', parte: $json.parte }`;
+const RESPUESTA_PRUEBA = `{ correo: $('Enviar correo').isExecuted ? 'enviado a ' + $('Preparar correo').first().json.para : (!$('Configuracion').first().json.correo.permitirPrueba ? 'no enviado: el webhook de prueba está desactivado (PERMITIR_PRUEBA_CORREO)' : $json.sinDatos ? 'no enviado: no hay datos del tiempo' : 'no enviado: falta CORREO_DESTINO'), ver_correos: 'http://localhost:8025 (si usas Mailpit)', parte: $json.parte }`;
 
 const wf = {
   // Id fijo: docker/init.sh lo importa en cada arranque y asi se actualiza en vez de duplicarse.

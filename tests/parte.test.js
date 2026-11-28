@@ -289,7 +289,7 @@ test('respuesta: sin datos, el JSON lleva el error sin la referencia de linea', 
 });
 
 // ---------- aviso por correo ----------
-const ENV_CORREO = { CORREO_DESTINO: 'operaciones@example.com' };
+const ENV_CORREO = { CORREO_DESTINO: 'operaciones@example.com', PERMITIR_PRUEBA_CORREO: 'true' };
 const respuestaCon = (nieve, racha, tmin, memoria = {}) =>
   ejecutarNodo('generar_respuesta.js', ejecutarNodo('generar_parte.js', datos(nieve, racha, tmin), memoria));
 
@@ -344,7 +344,7 @@ test('correo: con datos de respaldo caducados, el aviso lo indica', () => {
 });
 
 test('configuracion: correo vacio por defecto', () => {
-  assert.deepStrictEqual(ejecutarNodo('configuracion.js', {}).correo, { destino: '', remitente: '' });
+  assert.deepStrictEqual(ejecutarNodo('configuracion.js', {}).correo, { destino: '', remitente: '', permitirPrueba: false });
 });
 
 test('correo: las fechas se escriben como en la web', () => {
@@ -377,4 +377,12 @@ test('correo de prueba: sin destinatario o sin datos no se envia', () => {
   assert.strictEqual(ejecutarNodo('preparar_correo.js', respuestaCon(0, 30, -3), {}, { prueba: true }), null);
   const sinDatos = ejecutarNodo('generar_respuesta.js', { error: 'x' });
   assert.strictEqual(ejecutarNodo('preparar_correo.js', sinDatos, {}, { env: ENV_CORREO, prueba: true }), null);
+});
+
+test('correo de prueba: desactivado salvo que PERMITIR_PRUEBA_CORREO=true', () => {
+  const env = { CORREO_DESTINO: 'operaciones@example.com' };
+  assert.strictEqual(ejecutarNodo('preparar_correo.js', respuestaCon(14, 85, -12), {}, { env, prueba: true }), null);
+  assert.strictEqual(ejecutarNodo('preparar_correo.js', respuestaCon(14, 85, -12), {}, { env: { ...env, PERMITIR_PRUEBA_CORREO: 'false' }, prueba: true }), null);
+  // La ejecucion diaria no depende de esta variable
+  assert.ok(ejecutarNodo('preparar_correo.js', respuestaCon(14, 85, -12), {}, { env, programado: true }));
 });

@@ -37,6 +37,8 @@ return [{
     correo: {
       destino: (env.CORREO_DESTINO || '').trim(),
       remitente: (env.CORREO_REMITENTE || env.CORREO_DESTINO || '').trim(),
+      // El webhook "probar correo" no pide contraseña: solo funciona si se activa a propósito.
+      permitirPrueba: env.PERMITIR_PRUEBA_CORREO === 'true',
     },
   },
 }];

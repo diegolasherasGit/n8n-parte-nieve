@@ -66,6 +66,7 @@ Todo tiene un valor por defecto. Para cambiar algo, copia `.env.example` como `.
 | `UMBRAL_FRIO_C` | `-10` | Alerta de frío si mínima <= valor |
 | `CORREO_DESTINO` | `operaciones@example.com` | A quién se envía el aviso |
 | `CORREO_REMITENTE` | `Parte de nieve <avisos@example.com>` | Quién lo envía |
+| `PERMITIR_PRUEBA_CORREO` | `true` | Activa el webhook "probar correo" (ver [seguridad](#seguridad)) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SSL`, `SMTP_USER`, `SMTP_PASSWORD` | Mailpit (`mailpit`, `1025`, `false`) | Servidor de correo ([enviar de verdad](#enviar-correos-de-verdad)) |
 | `N8N_USUARIO`, `N8N_CONTRASENA_HASH` | `demo@example.com`, hash de `ParteNieve-demo1` | Cuenta del editor de n8n |
 
