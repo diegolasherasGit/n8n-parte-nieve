@@ -1,5 +1,7 @@
 // Nodo "Generar parte" (Code, Run Once for All Items)
 // Siempre devuelve datos: en directo si la API responde; si falla, el ultimo dato real guardado.
+const cfg = $('Configuracion').first().json;
+const u = cfg.umbrales;
 const memoria = $getWorkflowStaticData('global');
 const entrada = $input.first().json;
 // Control de calidad: la respuesta debe tener todas las series, mismo largo y valores plausibles.
@@ -13,14 +15,17 @@ function validar(daily) {
     Array.isArray(daily[k]) && daily[k].length === daily.time.length &&
     daily[k].every(v => typeof v === 'number' && v >= min && v <= max));
 }
+// El dato guardado solo sirve si es del mismo punto (por si se cambian las coordenadas).
+const lugar = `${cfg.latitud},${cfg.longitud},${cfg.altitud}`;
+const guardado = memoria.ultimo && (memoria.ultimo.lugar === undefined || memoria.ultimo.lugar === lugar) ? memoria.ultimo : null;
 let d = validar(entrada.daily) ? entrada.daily : null;
 let origen = 'en directo';
 let actualizado = new Date().toISOString();
 if (d) {
-  memoria.ultimo = { daily: d, actualizado };
-} else if (memoria.ultimo) {
-  d = memoria.ultimo.daily;
-  actualizado = memoria.ultimo.actualizado;
+  memoria.ultimo = { daily: d, actualizado, lugar };
+} else if (guardado) {
+  d = guardado.daily;
+  actualizado = guardado.actualizado;
   origen = entrada.daily ? 'ultimo dato conocido (la API devolvio datos no validos)' : 'ultimo dato conocido (la API no respondio)';
 } else {
   throw new Error('Open-Meteo no responde y todavia no hay datos guardados');
@@ -35,9 +40,9 @@ const dias = indices.map(i => {
   const nieve = d.snowfall_sum[i];
   const racha = d.wind_gusts_10m_max[i];
   const alertas = [];
-  if (nieve >= 10) alertas.push('NEVADA FUERTE (>= 10 cm)');
-  if (racha >= 70) alertas.push('VIENTO FUERTE: posible cierre de remontes (rachas >= 70 km/h)');
-  if (d.temperature_2m_min[i] <= -10) alertas.push('FRIO INTENSO (<= -10 C)');
+  if (nieve >= u.nieve_cm) alertas.push(`NEVADA FUERTE (>= ${u.nieve_cm} cm)`);
+  if (racha >= u.racha_kmh) alertas.push(`VIENTO FUERTE: posible cierre de remontes (rachas >= ${u.racha_kmh} km/h)`);
+  if (d.temperature_2m_min[i] <= u.frio_c) alertas.push(`FRIO INTENSO (<= ${u.frio_c} C)`);
   return {
     fecha,
     tmin: d.temperature_2m_min[i],
@@ -52,4 +57,4 @@ const resumen = dias.map(x =>
   `${x.fecha}: ${x.tmin}/${x.tmax} C, nieve ${x.nieve_cm} cm, rachas ${x.racha_kmh} km/h` +
   (x.alertas.length ? ` -> ${x.alertas.join('; ')}` : '')
 ).join('\n');
-return [{ json: { estacion: 'Formigal-Panticosa', origen, actualizado, caducado, hayAlertas, resumen, dias } }];
+return [{ json: { estacion: cfg.estacion, origen, actualizado, caducado, hayAlertas, resumen, dias } }];

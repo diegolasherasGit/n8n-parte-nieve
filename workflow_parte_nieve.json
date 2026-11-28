@@ -57,21 +57,34 @@
     },
     {
       "parameters": {
+        "jsCode": "// Nodo \"Configuracion\" (Code, Run Once for All Items)\n// Lee la configuracion de variables de entorno (docker-compose.yml); si no estan, usa los valores por defecto.\n// Requiere N8N_BLOCK_ENV_ACCESS_IN_NODE=false; si n8n bloquea el acceso, se usan los valores por defecto.\nlet env = {};\ntry { env = $env || {}; } catch (e) { env = {}; }\n\nconst POR_DEFECTO = {\n  ESTACION: 'Formigal-Panticosa',\n  LATITUD: 42.7656,\n  LONGITUD: -0.3694,\n  ALTITUD: 1800,\n  UMBRAL_NIEVE_CM: 10,\n  UMBRAL_RACHA_KMH: 70,\n  UMBRAL_FRIO_C: -10,\n};\n\nfunction numero(nombre) {\n  const valor = env[nombre];\n  if (valor === undefined || valor === '') return POR_DEFECTO[nombre];\n  const n = Number(valor);\n  if (!Number.isFinite(n)) throw new Error(`La variable ${nombre} debe ser un número y vale \"${valor}\"`);\n  return n;\n}\n\nreturn [{\n  json: {\n    estacion: env.ESTACION || POR_DEFECTO.ESTACION,\n    latitud: numero('LATITUD'),\n    longitud: numero('LONGITUD'),\n    altitud: numero('ALTITUD'),\n    umbrales: {\n      nieve_cm: numero('UMBRAL_NIEVE_CM'),\n      racha_kmh: numero('UMBRAL_RACHA_KMH'),\n      frio_c: numero('UMBRAL_FRIO_C'),\n    },\n  },\n}];\n"
+      },
+      "id": "c1",
+      "name": "Configuracion",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        200
+      ]
+    },
+    {
+      "parameters": {
         "url": "https://api.open-meteo.com/v1/forecast",
         "sendQuery": true,
         "queryParameters": {
           "parameters": [
             {
               "name": "latitude",
-              "value": "42.7656"
+              "value": "={{ $json.latitud }}"
             },
             {
               "name": "longitude",
-              "value": "-0.3694"
+              "value": "={{ $json.longitud }}"
             },
             {
               "name": "elevation",
-              "value": "1800"
+              "value": "={{ $json.altitud }}"
             },
             {
               "name": "daily",
@@ -104,7 +117,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Nodo \"Generar parte\" (Code, Run Once for All Items)\n// Siempre devuelve datos: en directo si la API responde; si falla, el ultimo dato real guardado.\nconst memoria = $getWorkflowStaticData('global');\nconst entrada = $input.first().json;\n// Control de calidad: la respuesta debe tener todas las series, mismo largo y valores plausibles.\nfunction validar(daily) {\n  if (!daily || !Array.isArray(daily.time) || daily.time.length === 0) return false;\n  const rangos = {\n    temperature_2m_max: [-50, 45], temperature_2m_min: [-50, 45],\n    snowfall_sum: [0, 300], wind_gusts_10m_max: [0, 300],\n  };\n  return Object.entries(rangos).every(([k, [min, max]]) =>\n    Array.isArray(daily[k]) && daily[k].length === daily.time.length &&\n    daily[k].every(v => typeof v === 'number' && v >= min && v <= max));\n}\nlet d = validar(entrada.daily) ? entrada.daily : null;\nlet origen = 'en directo';\nlet actualizado = new Date().toISOString();\nif (d) {\n  memoria.ultimo = { daily: d, actualizado };\n} else if (memoria.ultimo) {\n  d = memoria.ultimo.daily;\n  actualizado = memoria.ultimo.actualizado;\n  origen = entrada.daily ? 'ultimo dato conocido (la API devolvio datos no validos)' : 'ultimo dato conocido (la API no respondio)';\n} else {\n  throw new Error('Open-Meteo no responde y todavia no hay datos guardados');\n}\n// El dato guardado puede ser viejo: se quitan los dias ya pasados y se marca como caducado si tiene mas de 24 h.\nconst MAX_EDAD_MS = 24 * 60 * 60 * 1000;\nconst hoy = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' }); // AAAA-MM-DD\nconst caducado = Date.now() - Date.parse(actualizado) > MAX_EDAD_MS;\nconst indices = d.time.map((_, i) => i).filter(i => origen === 'en directo' || d.time[i] >= hoy);\nconst dias = indices.map(i => {\n  const fecha = d.time[i];\n  const nieve = d.snowfall_sum[i];\n  const racha = d.wind_gusts_10m_max[i];\n  const alertas = [];\n  if (nieve >= 10) alertas.push('NEVADA FUERTE (>= 10 cm)');\n  if (racha >= 70) alertas.push('VIENTO FUERTE: posible cierre de remontes (rachas >= 70 km/h)');\n  if (d.temperature_2m_min[i] <= -10) alertas.push('FRIO INTENSO (<= -10 C)');\n  return {\n    fecha,\n    tmin: d.temperature_2m_min[i],\n    tmax: d.temperature_2m_max[i],\n    nieve_cm: nieve,\n    racha_kmh: racha,\n    alertas,\n  };\n});\nconst hayAlertas = dias.some(x => x.alertas.length > 0);\nconst resumen = dias.map(x =>\n  `${x.fecha}: ${x.tmin}/${x.tmax} C, nieve ${x.nieve_cm} cm, rachas ${x.racha_kmh} km/h` +\n  (x.alertas.length ? ` -> ${x.alertas.join('; ')}` : '')\n).join('\\n');\nreturn [{ json: { estacion: 'Formigal-Panticosa', origen, actualizado, caducado, hayAlertas, resumen, dias } }];\n"
+        "jsCode": "// Nodo \"Generar parte\" (Code, Run Once for All Items)\n// Siempre devuelve datos: en directo si la API responde; si falla, el ultimo dato real guardado.\nconst cfg = $('Configuracion').first().json;\nconst u = cfg.umbrales;\nconst memoria = $getWorkflowStaticData('global');\nconst entrada = $input.first().json;\n// Control de calidad: la respuesta debe tener todas las series, mismo largo y valores plausibles.\nfunction validar(daily) {\n  if (!daily || !Array.isArray(daily.time) || daily.time.length === 0) return false;\n  const rangos = {\n    temperature_2m_max: [-50, 45], temperature_2m_min: [-50, 45],\n    snowfall_sum: [0, 300], wind_gusts_10m_max: [0, 300],\n  };\n  return Object.entries(rangos).every(([k, [min, max]]) =>\n    Array.isArray(daily[k]) && daily[k].length === daily.time.length &&\n    daily[k].every(v => typeof v === 'number' && v >= min && v <= max));\n}\n// El dato guardado solo sirve si es del mismo punto (por si se cambian las coordenadas).\nconst lugar = `${cfg.latitud},${cfg.longitud},${cfg.altitud}`;\nconst guardado = memoria.ultimo && (memoria.ultimo.lugar === undefined || memoria.ultimo.lugar === lugar) ? memoria.ultimo : null;\nlet d = validar(entrada.daily) ? entrada.daily : null;\nlet origen = 'en directo';\nlet actualizado = new Date().toISOString();\nif (d) {\n  memoria.ultimo = { daily: d, actualizado, lugar };\n} else if (guardado) {\n  d = guardado.daily;\n  actualizado = guardado.actualizado;\n  origen = entrada.daily ? 'ultimo dato conocido (la API devolvio datos no validos)' : 'ultimo dato conocido (la API no respondio)';\n} else {\n  throw new Error('Open-Meteo no responde y todavia no hay datos guardados');\n}\n// El dato guardado puede ser viejo: se quitan los dias ya pasados y se marca como caducado si tiene mas de 24 h.\nconst MAX_EDAD_MS = 24 * 60 * 60 * 1000;\nconst hoy = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' }); // AAAA-MM-DD\nconst caducado = Date.now() - Date.parse(actualizado) > MAX_EDAD_MS;\nconst indices = d.time.map((_, i) => i).filter(i => origen === 'en directo' || d.time[i] >= hoy);\nconst dias = indices.map(i => {\n  const fecha = d.time[i];\n  const nieve = d.snowfall_sum[i];\n  const racha = d.wind_gusts_10m_max[i];\n  const alertas = [];\n  if (nieve >= u.nieve_cm) alertas.push(`NEVADA FUERTE (>= ${u.nieve_cm} cm)`);\n  if (racha >= u.racha_kmh) alertas.push(`VIENTO FUERTE: posible cierre de remontes (rachas >= ${u.racha_kmh} km/h)`);\n  if (d.temperature_2m_min[i] <= u.frio_c) alertas.push(`FRIO INTENSO (<= ${u.frio_c} C)`);\n  return {\n    fecha,\n    tmin: d.temperature_2m_min[i],\n    tmax: d.temperature_2m_max[i],\n    nieve_cm: nieve,\n    racha_kmh: racha,\n    alertas,\n  };\n});\nconst hayAlertas = dias.some(x => x.alertas.length > 0);\nconst resumen = dias.map(x =>\n  `${x.fecha}: ${x.tmin}/${x.tmax} C, nieve ${x.nieve_cm} cm, rachas ${x.racha_kmh} km/h` +\n  (x.alertas.length ? ` -> ${x.alertas.join('; ')}` : '')\n).join('\\n');\nreturn [{ json: { estacion: cfg.estacion, origen, actualizado, caducado, hayAlertas, resumen, dias } }];\n"
       },
       "id": "a4",
       "name": "Generar parte",
@@ -160,7 +173,7 @@
       "main": [
         [
           {
-            "node": "Open-Meteo API",
+            "node": "Configuracion",
             "type": "main",
             "index": 0
           }
@@ -171,7 +184,7 @@
       "main": [
         [
           {
-            "node": "Open-Meteo API",
+            "node": "Configuracion",
             "type": "main",
             "index": 0
           }
@@ -179,6 +192,17 @@
       ]
     },
     "Webhook pagina web": {
+      "main": [
+        [
+          {
+            "node": "Configuracion",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuracion": {
       "main": [
         [
           {

@@ -9,6 +9,15 @@ services:
       - GENERIC_TIMEZONE=Europe/Madrid
       - TZ=Europe/Madrid
       - N8N_SECURE_COOKIE=false   # solo para uso local por http
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=false   # permite al nodo "Configuracion" leer las variables de abajo
+      # Configuracion del parte (si se quita una, se usa el valor por defecto que se indica)
+      - ESTACION=Formigal-Panticosa
+      - LATITUD=42.7656
+      - LONGITUD=-0.3694
+      - ALTITUD=1800              # metros
+      - UMBRAL_NIEVE_CM=10        # alerta si nieve >= este valor
+      - UMBRAL_RACHA_KMH=70       # alerta si rachas >= este valor
+      - UMBRAL_FRIO_C=-10         # alerta si temperatura minima <= este valor
     volumes:
       - n8n_data:/home/node/.n8n
 

@@ -4,11 +4,17 @@ const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 
-function ejecutarNodo(nombre, json, memoria = {}) {
+// Ejecuta el codigo de un nodo Code fuera de n8n, simulando $input, $env, $() y el static data.
+function ejecutarNodo(nombre, json, memoria = {}, { env = {}, cfg } = {}) {
   const code = fs.readFileSync(path.join(__dirname, '..', 'src', nombre), 'utf8');
   const $input = { first: () => ({ json }) };
   const $getWorkflowStaticData = () => memoria;
-  return new Function('$input', '$getWorkflowStaticData', code)($input, $getWorkflowStaticData)[0].json;
+  const config = cfg || (nombre === 'configuracion.js' ? null : ejecutarNodo('configuracion.js', {}, {}, { env }));
+  const $ = nodo => {
+    if (nodo !== 'Configuracion') throw new Error(`nodo inesperado: ${nodo}`);
+    return { first: () => ({ json: config }) };
+  };
+  return new Function('$input', '$getWorkflowStaticData', '$env', '$', code)($input, $getWorkflowStaticData, env, $)[0].json;
 }
 
 const diaMadrid = (offset = 0) =>
@@ -171,7 +177,8 @@ test('workflow: una sola cadena para los tres disparadores', () => {
   const wf = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'workflow_parte_nieve.json'), 'utf8'));
   const nodo = n => wf.nodes.find(x => x.name === n);
   const siguiente = n => wf.connections[n].main[0].map(c => c.node);
-  for (const t of ['Cada dia 07:30', 'Webhook JSON', 'Webhook pagina web']) assert.deepStrictEqual(siguiente(t), ['Open-Meteo API']);
+  for (const t of ['Cada dia 07:30', 'Webhook JSON', 'Webhook pagina web']) assert.deepStrictEqual(siguiente(t), ['Configuracion']);
+  assert.deepStrictEqual(siguiente('Configuracion'), ['Open-Meteo API']);
   assert.deepStrictEqual(siguiente('Open-Meteo API'), ['Generar parte']);
   assert.deepStrictEqual(siguiente('Generar parte'), ['Generar respuesta']);
   assert.deepStrictEqual(siguiente('Generar respuesta'), ['Responder']);
@@ -184,12 +191,59 @@ test('workflow: una sola cadena para los tres disparadores', () => {
   const r = nodo('Responder').parameters;
   assert.match(r.options.responseCode, /sinDatos \? 503 : 200/);
   assert.match(r.responseBody, /Webhook pagina web'\)\.isExecuted \? \$json\.html : JSON\.stringify\(\$json\.parte/);
+  // Las coordenadas salen de "Configuracion", no estan escritas en el nodo
+  const q = Object.fromEntries(nodo('Open-Meteo API').parameters.queryParameters.parameters.map(p => [p.name, p.value]));
+  assert.strictEqual(q.latitude, '={{ $json.latitud }}');
 });
 
 test('el aviso no muestra la referencia de linea que anade n8n', () => {
   const h = ejecutarNodo('generar_respuesta.js', { error: 'Open-Meteo no responde y todavia no hay datos guardados [line 26]' }).html;
   assert.ok(h.includes('no hay datos guardados</p>'));
   assert.ok(!h.includes('[line'));
+});
+
+test('configuracion: sin variables de entorno usa los valores por defecto', () => {
+  const c = ejecutarNodo('configuracion.js', {});
+  assert.strictEqual(c.estacion, 'Formigal-Panticosa');
+  assert.deepStrictEqual([c.latitud, c.longitud, c.altitud], [42.7656, -0.3694, 1800]);
+  assert.deepStrictEqual(c.umbrales, { nieve_cm: 10, racha_kmh: 70, frio_c: -10 });
+});
+
+test('configuracion: lee las variables de entorno', () => {
+  const c = ejecutarNodo('configuracion.js', {}, {}, { env: { ESTACION: 'Cerler', LATITUD: '42.55', UMBRAL_NIEVE_CM: '20' } });
+  assert.strictEqual(c.estacion, 'Cerler');
+  assert.strictEqual(c.latitud, 42.55);
+  assert.strictEqual(c.umbrales.nieve_cm, 20);
+  assert.strictEqual(c.umbrales.racha_kmh, 70);
+});
+
+test('configuracion: un valor no numerico da un error claro', () => {
+  assert.throws(() => ejecutarNodo('configuracion.js', {}, {}, { env: { UMBRAL_RACHA_KMH: 'setenta' } }), /UMBRAL_RACHA_KMH debe ser un número/);
+});
+
+test('configuracion: si n8n bloquea $env, usa los valores por defecto', () => {
+  const code = fs.readFileSync(path.join(__dirname, '..', 'src', 'configuracion.js'), 'utf8');
+  const bloqueado = new Proxy({}, { get() { throw new Error('access to env vars denied'); } });
+  const c = new Function('$env', code.replace('$env || {}', '$env.ESTACION, $env'))(bloqueado)[0].json;
+  assert.strictEqual(c.estacion, 'Formigal-Panticosa');
+});
+
+test('umbrales configurados: cambian cuando salta la alerta y el texto', () => {
+  const env = { UMBRAL_NIEVE_CM: '20' };
+  assert.strictEqual(ejecutarNodo('generar_parte.js', datos(15, 30, -3), {}, { env }).hayAlertas, false);
+  const r = ejecutarNodo('generar_parte.js', datos(20, 30, -3), {}, { env });
+  assert.deepStrictEqual(r.dias[0].alertas, ['NEVADA FUERTE (>= 20 cm)']);
+});
+
+test('el nombre de la estacion sale de la configuracion', () => {
+  const r = ejecutarNodo('generar_parte.js', datos(0, 30, -3), {}, { env: { ESTACION: 'Cerler' } });
+  assert.strictEqual(r.estacion, 'Cerler');
+});
+
+test('el dato guardado de otras coordenadas no se usa', () => {
+  const memoria = {};
+  ejecutarNodo('generar_parte.js', datos(5, 30, -3), memoria);
+  assert.throws(() => ejecutarNodo('generar_parte.js', { error: 'timeout' }, memoria, { env: { LATITUD: '42.55' } }), /no hay datos guardados/);
 });
 
 test('respuesta: incluye el parte para el JSON y la pagina web', () => {

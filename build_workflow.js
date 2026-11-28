@@ -2,7 +2,7 @@
 //
 // Una sola cadena para los tres disparadores:
 //   Cada dia 07:30 / Webhook JSON / Webhook pagina web
-//     -> Open-Meteo API -> Generar parte -> Generar respuesta -> Responder
+//     -> Configuracion -> Open-Meteo API -> Generar parte -> Generar respuesta -> Responder
 // "Responder" envia JSON o HTML segun el webhook que se llamo. En la ejecucion programada
 // no hay nadie esperando respuesta y ese nodo no hace nada.
 const fs = require('fs');
@@ -21,11 +21,12 @@ const wf = {
     { parameters: { rule: { interval: [{ triggerAtHour: 7, triggerAtMinute: 30 }] } }, id: 'a1', name: 'Cada dia 07:30', type: 'n8n-nodes-base.scheduleTrigger', typeVersion: 1.2, position: [0, 0] },
     webhook('a2', '6f0c2b1e-4a7d-4c1b-9e3a-2d5f8a1c7b01', 'Webhook JSON', 'parte-nieve', [0, 200]),
     webhook('b1', '9a3e5d72-1b8c-4f6e-a2d4-7c0b3e9f5a12', 'Webhook pagina web', 'parte-nieve-web', [0, 400]),
+    code('c1', 'Configuracion', 'configuracion.js', [260, 200]),
     { parameters: {
         url: 'https://api.open-meteo.com/v1/forecast', sendQuery: true,
         queryParameters: { parameters: [
-          { name: 'latitude', value: '42.7656' }, { name: 'longitude', value: '-0.3694' },
-          { name: 'elevation', value: '1800' },
+          { name: 'latitude', value: '={{ $json.latitud }}' }, { name: 'longitude', value: '={{ $json.longitud }}' },
+          { name: 'elevation', value: '={{ $json.altitud }}' },
           { name: 'daily', value: 'temperature_2m_max,temperature_2m_min,snowfall_sum,wind_gusts_10m_max' },
           { name: 'timezone', value: 'Europe/Madrid' }, { name: 'forecast_days', value: '3' } ] },
         options: {} },
@@ -43,9 +44,10 @@ const wf = {
       id: 'b5', name: 'Responder', type: 'n8n-nodes-base.respondToWebhook', typeVersion: 1.1, position: [1300, 200] },
   ],
   connections: {
-    'Cada dia 07:30': { main: [[{ node: 'Open-Meteo API', type: 'main', index: 0 }]] },
-    'Webhook JSON': { main: [[{ node: 'Open-Meteo API', type: 'main', index: 0 }]] },
-    'Webhook pagina web': { main: [[{ node: 'Open-Meteo API', type: 'main', index: 0 }]] },
+    'Cada dia 07:30': { main: [[{ node: 'Configuracion', type: 'main', index: 0 }]] },
+    'Webhook JSON': { main: [[{ node: 'Configuracion', type: 'main', index: 0 }]] },
+    'Webhook pagina web': { main: [[{ node: 'Configuracion', type: 'main', index: 0 }]] },
+    'Configuracion': { main: [[{ node: 'Open-Meteo API', type: 'main', index: 0 }]] },
     'Open-Meteo API': { main: [[{ node: 'Generar parte', type: 'main', index: 0 }]] },
     'Generar parte': { main: [[{ node: 'Generar respuesta', type: 'main', index: 0 }]] },
     'Generar respuesta': { main: [[{ node: 'Responder', type: 'main', index: 0 }]] },

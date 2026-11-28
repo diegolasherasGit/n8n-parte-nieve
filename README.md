@@ -9,7 +9,7 @@ Proyecto de **automatización con n8n + API REST + Docker**: genera cada día un
 ## Qué hace
 1. Se dispara **cada día a las 07:30** (Schedule Trigger) o **bajo demanda** por webhook.
 2. Consulta la **API pública Open-Meteo** (sin clave): temperaturas, nieve y rachas de viento a 3 días.
-3. Un nodo **Code (JavaScript)** genera el parte con **alertas**:
+3. Un nodo **Code (JavaScript)** genera el parte con **alertas** (umbrales [configurables](#configuración)):
    - Nevada fuerte: >= 10 cm
    - Viento fuerte (posible cierre de remontes): rachas >= 70 km/h
    - Frío intenso: <= -10 °C
@@ -23,7 +23,7 @@ Proyecto de **automatización con n8n + API REST + Docker**: genera cada día un
 
 ```
 Cada dia 07:30 ──┐
-Webhook JSON ────┼─► Open-Meteo API ─► Generar parte ─► Generar respuesta ─► Responder
+Webhook JSON ────┼─► Configuracion ─► Open-Meteo API ─► Generar parte ─► Generar respuesta ─► Responder
 Webhook web ─────┘
 ```
 Los tres disparadores comparten la misma cadena. *Responder* envía JSON o HTML según el webhook que se llamó; en la ejecución de las 07:30 no hay nadie esperando y no hace nada (sirve para refrescar los datos de respaldo).
@@ -38,6 +38,20 @@ docker compose up -d        # n8n en http://localhost:5678
 4. Abre http://localhost:5678/webhook/parte-nieve-web
 
 > Los webhooks llevan un `webhookId` fijo para que n8n conserve los *Path* al importar. Si aun así ves un código en lugar de `parte-nieve` / `parte-nieve-web`, vuelve a escribirlo en el nodo y guarda.
+
+## Configuración
+Se cambia en `docker-compose.yml` (luego `docker compose up -d` para aplicarla). No hace falta tocar el flujo.
+
+| Variable | Por defecto | Qué es |
+|---|---|---|
+| `ESTACION` | `Formigal-Panticosa` | Nombre que aparece en el parte |
+| `LATITUD`, `LONGITUD` | `42.7656`, `-0.3694` | Punto de la previsión |
+| `ALTITUD` | `1800` | Altitud en metros para la previsión |
+| `UMBRAL_NIEVE_CM` | `10` | Alerta de nevada si nieve >= valor |
+| `UMBRAL_RACHA_KMH` | `70` | Alerta de viento si rachas >= valor |
+| `UMBRAL_FRIO_C` | `-10` | Alerta de frío si mínima <= valor |
+
+El nodo *Configuracion* las lee con `$env`, por eso el compose incluye `N8N_BLOCK_ENV_ACCESS_IN_NODE=false`. Si falta una variable se usa el valor por defecto; si tiene un valor que no es un número, el flujo falla con un mensaje que lo indica. Si cambias las coordenadas, los datos de respaldo del punto anterior no se usan.
 
 ## Control de calidad de datos
 Antes de usar la respuesta de la API se valida: series completas, misma longitud y valores plausibles (p. ej. temperatura entre -50 y 45 °C). Si algo no cuadra, el flujo no lo usa y recurre a los datos de respaldo, indicándolo en la página.
@@ -54,6 +68,7 @@ Se ejecutan también en **GitHub Actions** en cada push (`.github/workflows/test
 
 ## Estructura
 ```
+src/configuracion.js    lee la configuración de variables de entorno (nodo Code)
 src/generar_parte.js    lógica de alertas (nodo Code)
 src/generar_respuesta.js  respuesta JSON y página web del parte (nodo Code)
 tests/parte.test.js     tests (node:test)
@@ -67,7 +82,6 @@ Si cambias el código de `src/`, regenera el flujo con `node build_workflow.js` 
 - Enviar la alerta por **Telegram o correo** al responsable de operaciones.
 - Nodo de **IA (LLM)** que redacte el parte en lenguaje natural.
 - Guardar el histórico en **PostgreSQL/MySQL**.
-- Umbrales y coordenadas configurables por variables de entorno.
 
 ## Stack
 n8n · Docker / Docker Compose · API REST (Open-Meteo) · JavaScript · GitHub Actions
