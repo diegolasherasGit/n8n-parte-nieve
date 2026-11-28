@@ -3,8 +3,13 @@
 // Una sola cadena para los tres disparadores:
 //   Cada dia 07:30 / Webhook JSON / Webhook pagina web
 //     -> Configuracion -> Open-Meteo API -> Generar parte -> Generar respuesta -> Responder
+//                                                             \-> Preparar correo -> Enviar correo
 // "Responder" envia JSON o HTML segun el webhook que se llamo. En la ejecucion programada
 // no hay nadie esperando respuesta y ese nodo no hace nada.
+// "Preparar correo" solo deja pasar la ejecucion diaria con alertas (ver src/preparar_correo.js).
+// "Enviar correo" necesita una credencial SMTP creada en n8n (no va en el flujo exportado), por eso
+// viene desactivado: n8n no deja publicar un flujo con un nodo activo sin su credencial. Asi el
+// proyecto funciona nada mas importarlo; el correo se activa a mano cuando se configura.
 const fs = require('fs');
 const leer = f => fs.readFileSync(`src/${f}`, 'utf8');
 
@@ -42,6 +47,12 @@ const wf = {
           responseCode: '={{ $json.sinDatos ? 503 : 200 }}',
           responseHeaders: { entries: [{ name: 'Content-Type', value: `={{ ${ES_WEB} ? 'text/html; charset=utf-8' : 'application/json; charset=utf-8' }}` }] } } },
       id: 'b5', name: 'Responder', type: 'n8n-nodes-base.respondToWebhook', typeVersion: 1.1, position: [1300, 200] },
+    code('m1', 'Preparar correo', 'preparar_correo.js', [1300, 400]),
+    { parameters: {
+        fromEmail: '={{ $json.de }}', toEmail: '={{ $json.para }}', subject: '={{ $json.asunto }}',
+        emailFormat: 'both', text: '={{ $json.texto }}', html: '={{ $json.html }}',
+        options: { appendAttribution: false } },
+      id: 'm2', name: 'Enviar correo', type: 'n8n-nodes-base.emailSend', typeVersion: 2.1, position: [1560, 400], disabled: true },
   ],
   connections: {
     'Cada dia 07:30': { main: [[{ node: 'Configuracion', type: 'main', index: 0 }]] },
@@ -50,7 +61,8 @@ const wf = {
     'Configuracion': { main: [[{ node: 'Open-Meteo API', type: 'main', index: 0 }]] },
     'Open-Meteo API': { main: [[{ node: 'Generar parte', type: 'main', index: 0 }]] },
     'Generar parte': { main: [[{ node: 'Generar respuesta', type: 'main', index: 0 }]] },
-    'Generar respuesta': { main: [[{ node: 'Responder', type: 'main', index: 0 }]] },
+    'Generar respuesta': { main: [[{ node: 'Responder', type: 'main', index: 0 }, { node: 'Preparar correo', type: 'main', index: 0 }]] },
+    'Preparar correo': { main: [[{ node: 'Enviar correo', type: 'main', index: 0 }]] },
   },
   settings: { executionOrder: 'v1' },
 };

@@ -5,16 +5,20 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 // Ejecuta el codigo de un nodo Code fuera de n8n, simulando $input, $env, $() y el static data.
-function ejecutarNodo(nombre, json, memoria = {}, { env = {}, cfg } = {}) {
+// programado: simula que el flujo lo ha lanzado "Cada dia 07:30" (y no un webhook).
+// Devuelve el json del primer item, o null si el nodo no devuelve ninguno.
+function ejecutarNodo(nombre, json, memoria = {}, { env = {}, cfg, programado = false } = {}) {
   const code = fs.readFileSync(path.join(__dirname, '..', 'src', nombre), 'utf8');
   const $input = { first: () => ({ json }) };
   const $getWorkflowStaticData = () => memoria;
   const config = cfg || (nombre === 'configuracion.js' ? null : ejecutarNodo('configuracion.js', {}, {}, { env }));
   const $ = nodo => {
-    if (nodo !== 'Configuracion') throw new Error(`nodo inesperado: ${nodo}`);
-    return { first: () => ({ json: config }) };
+    if (nodo === 'Configuracion') return { first: () => ({ json: config }) };
+    if (nodo === 'Cada dia 07:30') return { isExecuted: programado };
+    throw new Error(`nodo inesperado: ${nodo}`);
   };
-  return new Function('$input', '$getWorkflowStaticData', '$env', '$', code)($input, $getWorkflowStaticData, env, $)[0].json;
+  const salida = new Function('$input', '$getWorkflowStaticData', '$env', '$', code)($input, $getWorkflowStaticData, env, $);
+  return salida.length ? salida[0].json : null;
 }
 
 const diaMadrid = (offset = 0) =>
@@ -181,7 +185,15 @@ test('workflow: una sola cadena para los tres disparadores', () => {
   assert.deepStrictEqual(siguiente('Configuracion'), ['Open-Meteo API']);
   assert.deepStrictEqual(siguiente('Open-Meteo API'), ['Generar parte']);
   assert.deepStrictEqual(siguiente('Generar parte'), ['Generar respuesta']);
-  assert.deepStrictEqual(siguiente('Generar respuesta'), ['Responder']);
+  assert.deepStrictEqual(siguiente('Generar respuesta'), ['Responder', 'Preparar correo']);
+  assert.deepStrictEqual(siguiente('Preparar correo'), ['Enviar correo']);
+  const correo = nodo('Enviar correo');
+  assert.strictEqual(correo.type, 'n8n-nodes-base.emailSend');
+  assert.strictEqual(correo.parameters.toEmail, '={{ $json.para }}');
+  assert.strictEqual(correo.parameters.options.appendAttribution, false);
+  assert.ok(!correo.credentials, 'la credencial SMTP no debe ir en el flujo exportado');
+  // Desactivado de serie: si no, n8n no deja publicar el flujo hasta crear la credencial SMTP
+  assert.strictEqual(correo.disabled, true);
   assert.strictEqual(wf.nodes.filter(x => x.type === 'n8n-nodes-base.httpRequest').length, 1);
   for (const w of ['Webhook JSON', 'Webhook pagina web']) {
     assert.ok(nodo(w).webhookId);
@@ -267,4 +279,72 @@ test('respuesta: la hora de actualizacion se muestra en hora de Madrid', () => {
 test('respuesta: sin datos, el JSON lleva el error sin la referencia de linea', () => {
   const r = ejecutarNodo('generar_respuesta.js', { error: 'Open-Meteo no responde y todavía no hay datos guardados [line 30]' });
   assert.deepStrictEqual(r.parte, { error: 'Open-Meteo no responde y todavía no hay datos guardados' });
+});
+
+// ---------- aviso por correo ----------
+const ENV_CORREO = { CORREO_DESTINO: 'operaciones@example.com' };
+const respuestaCon = (nieve, racha, tmin, memoria = {}) =>
+  ejecutarNodo('generar_respuesta.js', ejecutarNodo('generar_parte.js', datos(nieve, racha, tmin), memoria));
+
+test('correo: con alertas en la ejecucion diaria, prepara el aviso', () => {
+  const c = ejecutarNodo('preparar_correo.js', respuestaCon(14, 85, -3), {}, { env: ENV_CORREO, programado: true });
+  assert.strictEqual(c.para, 'operaciones@example.com');
+  assert.strictEqual(c.de, 'operaciones@example.com'); // sin CORREO_REMITENTE se usa el destino
+  assert.strictEqual(c.asunto, 'Parte de nieve Formigal-Panticosa: 2 alertas');
+  assert.ok(c.texto.includes('NEVADA FUERTE') && c.texto.includes('VIENTO FUERTE'));
+  assert.ok(c.html.includes('<li>NEVADA FUERTE (&gt;= 10 cm)</li>'));
+});
+
+test('correo: una sola alerta, asunto en singular', () => {
+  const c = ejecutarNodo('preparar_correo.js', respuestaCon(14, 30, -3), {}, { env: ENV_CORREO, programado: true });
+  assert.strictEqual(c.asunto, 'Parte de nieve Formigal-Panticosa: 1 alerta');
+});
+
+test('correo: remitente configurable', () => {
+  const env = { ...ENV_CORREO, CORREO_REMITENTE: 'Parte de nieve <avisos@example.com>' };
+  const c = ejecutarNodo('preparar_correo.js', respuestaCon(14, 30, -3), {}, { env, programado: true });
+  assert.strictEqual(c.de, 'Parte de nieve <avisos@example.com>');
+});
+
+test('correo: sin alertas no se envia', () => {
+  assert.strictEqual(ejecutarNodo('preparar_correo.js', respuestaCon(0, 30, -3), {}, { env: ENV_CORREO, programado: true }), null);
+});
+
+test('correo: las visitas a los webhooks nunca envian correo', () => {
+  assert.strictEqual(ejecutarNodo('preparar_correo.js', respuestaCon(14, 85, -12), {}, { env: ENV_CORREO, programado: false }), null);
+});
+
+test('correo: sin destinatario configurado no se envia', () => {
+  assert.strictEqual(ejecutarNodo('preparar_correo.js', respuestaCon(14, 85, -12), {}, { programado: true }), null);
+});
+
+test('correo: sin datos (API caida y sin respaldo) no se envia', () => {
+  const sinDatos = ejecutarNodo('generar_respuesta.js', { error: 'Open-Meteo no responde y todavía no hay datos guardados' });
+  assert.strictEqual(ejecutarNodo('preparar_correo.js', sinDatos, {}, { env: ENV_CORREO, programado: true }), null);
+});
+
+test('correo: con datos de respaldo caducados, el aviso lo indica', () => {
+  const memoria = {
+    ultimo: {
+      actualizado: new Date(Date.now() - 2 * 86400000).toISOString(),
+      daily: { time: [diaMadrid()], temperature_2m_max: [2], temperature_2m_min: [-3], snowfall_sum: [15], wind_gusts_10m_max: [30] },
+    },
+  };
+  const resp = ejecutarNodo('generar_respuesta.js', ejecutarNodo('generar_parte.js', { error: 'timeout' }, memoria));
+  const c = ejecutarNodo('preparar_correo.js', resp, {}, { env: ENV_CORREO, programado: true });
+  assert.ok(c.texto.includes('Datos de respaldo: último dato conocido (la API no respondió).'));
+  assert.ok(c.texto.includes('más de 24 horas'));
+});
+
+test('configuracion: correo vacio por defecto', () => {
+  assert.deepStrictEqual(ejecutarNodo('configuracion.js', {}).correo, { destino: '', remitente: '' });
+});
+
+test('correo: las fechas se escriben como en la web', () => {
+  const resp = ejecutarNodo('generar_respuesta.js', ejecutarNodo('generar_parte.js', {
+    daily: { time: ['2026-11-29'], temperature_2m_max: [2], temperature_2m_min: [-3], snowfall_sum: [15], wind_gusts_10m_max: [30] },
+  }));
+  const c = ejecutarNodo('preparar_correo.js', resp, {}, { env: ENV_CORREO, programado: true });
+  assert.ok(c.texto.includes('Domingo, 29 nov:'));
+  assert.ok(c.html.includes('>Domingo, 29 nov</h3>'));
 });

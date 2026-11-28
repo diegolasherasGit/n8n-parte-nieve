@@ -19,6 +19,9 @@ services:
       - UMBRAL_NIEVE_CM=10        # alerta si nieve >= este valor
       - UMBRAL_RACHA_KMH=70       # alerta si rachas >= este valor
       - UMBRAL_FRIO_C=-10         # alerta si temperatura minima <= este valor
+      # Aviso por correo: se leen del archivo .env (no se sube a git). Ver .env.example
+      - CORREO_DESTINO=${CORREO_DESTINO:-}
+      - CORREO_REMITENTE=${CORREO_REMITENTE:-}
     volumes:
       - n8n_data:/home/node/.n8n
 

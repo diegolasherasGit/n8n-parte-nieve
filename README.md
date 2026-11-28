@@ -17,16 +17,17 @@ Proyecto de **automatización con n8n + API REST + Docker**: genera cada día un
    - Solo se muestran los días de hoy en adelante: los **días ya pasados se quitan**.
    - Si los datos de respaldo tienen **más de 24 h**, la página avisa de que pueden no estar actualizados (en el JSON, `"caducado": true`).
    - Si todavía no hay datos de respaldo, responde con **HTTP 503**: la página web muestra un aviso de "parte no disponible" y el JSON devuelve `{ "error": "..." }`, en lugar de un error de n8n.
-5. Dos salidas:
+5. Tres salidas:
    - `GET /webhook/parte-nieve` → **JSON** (para integrarlo con otros sistemas).
    - `GET /webhook/parte-nieve-web` → **página web** con el parte (la de la imagen).
+   - **Aviso por correo** en la ejecución de las 07:30, solo si hay alertas. Viene desactivado; se activa en 3 pasos ([aviso por correo](#aviso-por-correo)).
 
 ```
-Cada dia 07:30 ──┐
-Webhook JSON ────┼─► Configuracion ─► Open-Meteo API ─► Generar parte ─► Generar respuesta ─► Responder
-Webhook web ─────┘
+Cada dia 07:30 ──┐                                                                       ┌─► Responder
+Webhook JSON ────┼─► Configuracion ─► Open-Meteo API ─► Generar parte ─► Generar respuesta ┤
+Webhook web ─────┘                                                                       └─► Preparar correo ─► Enviar correo
 ```
-Los tres disparadores comparten la misma cadena. *Responder* envía JSON o HTML según el webhook que se llamó; en la ejecución de las 07:30 no hay nadie esperando y no hace nada (sirve para refrescar los datos de respaldo).
+Los tres disparadores comparten la misma cadena. *Responder* envía JSON o HTML según el webhook que se llamó; en la ejecución de las 07:30 no hay nadie esperando y no hace nada (sirve para refrescar los datos de respaldo). *Preparar correo* solo deja pasar la ejecución de las 07:30 cuando hay alertas y hay destinatario: visitar la web nunca envía correos.
 
 ## Ejecutarlo
 ```bash
@@ -55,6 +56,22 @@ El nodo *Configuracion* las lee con `$env`, por eso el compose incluye `N8N_BLOC
 
 La versión de n8n está fijada en `docker-compose.yml` (`2.49.7`); para actualizar, cámbiala ahí.
 
+## Aviso por correo
+Cuando la ejecución de las 07:30 encuentra alertas, se envía un correo con las alertas de cada día y la previsión completa (si se usan datos de respaldo, también lo indica). Sin alertas no se envía nada.
+
+El nodo *Enviar correo* viene **desactivado**, para que el flujo se pueda importar y publicar sin configurar nada (n8n no deja publicar un flujo con un nodo activo sin su credencial). Para activarlo:
+
+1. **Destinatario**: copia `.env.example` como `.env` y rellena `CORREO_DESTINO` (y si quieres `CORREO_REMITENTE`). El `.env` no se sube a git, así tu correo no queda en el repositorio. Aplica el cambio con `docker compose up -d`.
+2. **Servidor de correo (SMTP)**: en n8n, abre el nodo *Enviar correo* → *Credential* → *Create new credential* y rellena los datos de tu proveedor. Con **Gmail**:
+   - *User*: tu dirección de Gmail · *Password*: una **contraseña de aplicación** (no la normal; se crea en tu cuenta de Google → Seguridad → Verificación en 2 pasos → Contraseñas de aplicaciones).
+   - *Host*: `smtp.gmail.com` · *Port*: `465` · *SSL/TLS*: activado.
+   - Con Gmail, `CORREO_REMITENTE` tiene que ser esa misma dirección (o dejarlo vacío si coincide con el destino).
+
+   Después, **activa el nodo** (selecciónalo y pulsa `D`, o clic derecho → *Activate*) y vuelve a publicar.
+3. **Probarlo** sin esperar a las 07:30 ni a que haya alertas: pon temporalmente un umbral que salte seguro (p. ej. `UMBRAL_RACHA_KMH=1` en el `.env` o en el compose), `docker compose up -d`, y en el editor de n8n pulsa *Execute workflow* eligiendo el disparador *Cada dia 07:30*. Después deja el umbral como estaba.
+
+La credencial (con la contraseña) se guarda solo en tu n8n; no va en `workflow_parte_nieve.json`. Al importar el flujo hay que elegirla en el nodo *Enviar correo*.
+
 ## Control de calidad de datos
 Antes de usar la respuesta de la API se valida: series completas, misma longitud y valores plausibles (p. ej. temperatura entre -50 y 45 °C). Si algo no cuadra, el flujo no lo usa y recurre a los datos de respaldo, indicándolo en la página.
 
@@ -73,15 +90,17 @@ Se ejecutan también en **GitHub Actions** en cada push (`.github/workflows/test
 src/configuracion.js    lee la configuración de variables de entorno (nodo Code)
 src/generar_parte.js    lógica de alertas (nodo Code)
 src/generar_respuesta.js  respuesta JSON y página web del parte (nodo Code)
+src/preparar_correo.js  aviso por correo cuando hay alertas (nodo Code)
 tests/parte.test.js     tests (node:test)
 build_workflow.js       genera workflow_parte_nieve.json desde src/
 workflow_parte_nieve.json   flujo para importar en n8n
 docker-compose.yml      n8n en local
+.env.example            plantilla del .env (destinatario del correo)
 ```
 Si cambias el código de `src/`, regenera el flujo con `node build_workflow.js` y vuelve a importarlo.
 
 ## Ampliaciones posibles
-- Enviar la alerta por **Telegram o correo** al responsable de operaciones.
+- Enviar la alerta también por **Telegram**.
 - Nodo de **IA (LLM)** que redacte el parte en lenguaje natural.
 - Guardar el histórico en **PostgreSQL/MySQL**.
 

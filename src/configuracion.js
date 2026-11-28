@@ -33,5 +33,10 @@ return [{
       racha_kmh: numero('UMBRAL_RACHA_KMH'),
       frio_c: numero('UMBRAL_FRIO_C'),
     },
+    // Aviso por correo: si no hay destinatario, no se envía nada. El remitente por defecto es el destinatario.
+    correo: {
+      destino: (env.CORREO_DESTINO || '').trim(),
+      remitente: (env.CORREO_REMITENTE || env.CORREO_DESTINO || '').trim(),
+    },
   },
 }];
