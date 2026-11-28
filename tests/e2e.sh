@@ -9,11 +9,12 @@ fallos=0
 
 ok()    { echo "  OK    $1"; }
 falla() { echo "  FALLA $1"; fallos=$((fallos + 1)); }
-correos() { curl -s "$MAILPIT/api/v1/messages" | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>console.log(JSON.parse(d).total))"; }
+correos() { curl -s --max-time 10 "$MAILPIT/api/v1/messages" | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>console.log(JSON.parse(d).total))"; }
 
+# Cada curl tiene --max-time: si algo se cuelga, la prueba falla en vez de quedarse esperando.
 echo "Esperando a n8n ($N8N)..."
-for i in $(seq 1 60); do
-  [ "$(curl -s -o /dev/null -w '%{http_code}' "$N8N/webhook/parte-nieve")" = 200 ] && break
+for i in $(seq 1 30); do
+  [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 "$N8N/webhook/parte-nieve")" = 200 ] && break
   sleep 2
 done
 
@@ -33,11 +34,11 @@ prueba=$(curl -s --max-time 60 "$N8N/webhook/parte-nieve-probar-correo")
 [[ "$prueba" == *'"correo": "enviado a'* ]] && ok "webhook de prueba: correo enviado" || falla "webhook de prueba: $(grep '"correo"' <<<"$prueba" | xargs)"
 for i in $(seq 1 10); do [ "$(correos)" -gt "$antes" ] && break; sleep 1; done
 nuevos=$(( $(correos) - antes ))
-asunto=$(curl -s "$MAILPIT/api/v1/messages" | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>console.log((JSON.parse(d).messages[0]||{}).Subject||''))")
+asunto=$(curl -s --max-time 10 "$MAILPIT/api/v1/messages" | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>console.log((JSON.parse(d).messages[0]||{}).Subject||''))")
 [[ "$nuevos" -eq 1 && "$asunto" == "[Prueba] Parte de nieve "* ]] && ok "Mailpit lo ha recibido: $asunto" || falla "Mailpit no ha recibido el correo ($nuevos nuevos)"
 
 echo "Editor de n8n"
-login() { curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "{\"emailOrLdapLoginId\":\"demo@example.com\",\"password\":\"$1\"}" "$N8N/rest/login"; }
+login() { curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H 'Content-Type: application/json' -d "{\"emailOrLdapLoginId\":\"demo@example.com\",\"password\":\"$1\"}" "$N8N/rest/login"; }
 [ "$(login ParteNieve-demo1)" = 200 ] && ok "entra con la cuenta de demo" || falla "no entra con la cuenta de demo"
 [ "$(login otra-cosa)" = 401 ] && ok "rechaza una contraseña incorrecta" || falla "acepta una contraseña incorrecta"
 

@@ -118,7 +118,9 @@
             }
           ]
         },
-        "options": {}
+        "options": {
+          "timeout": 10000
+        }
       },
       "id": "a3",
       "name": "Open-Meteo API",

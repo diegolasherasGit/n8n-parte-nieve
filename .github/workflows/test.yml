@@ -3,6 +3,7 @@ on: [push, pull_request]
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -14,6 +15,7 @@ jobs:
   # Levanta el proyecto tal cual (docker compose up -d, sin .env) y lo prueba de extremo a extremo.
   e2e:
     runs-on: ubuntu-latest
+    timeout-minutes: 10   # si algo se cuelga, falla en minutos y no a las 6 horas por defecto
     steps:
       - uses: actions/checkout@v4
       - run: docker compose up -d

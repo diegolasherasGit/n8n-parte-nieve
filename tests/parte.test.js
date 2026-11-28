@@ -213,6 +213,8 @@ test('workflow: una sola cadena para los tres disparadores', () => {
   // Las coordenadas salen de "Configuracion", no estan escritas en el nodo
   const q = Object.fromEntries(nodo('Open-Meteo API').parameters.queryParameters.parameters.map(p => [p.name, p.value]));
   assert.strictEqual(q.latitude, '={{ $json.latitud }}');
+  // Sin timeout n8n espera hasta 5 minutos por intento
+  assert.strictEqual(nodo('Open-Meteo API').parameters.options.timeout, 10000);
 });
 
 test('el aviso no muestra la referencia de linea que anade n8n', () => {

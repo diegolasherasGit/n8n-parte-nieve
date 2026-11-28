@@ -41,7 +41,9 @@ const wf = {
           { name: 'elevation', value: '={{ $json.altitud }}' },
           { name: 'daily', value: 'temperature_2m_max,temperature_2m_min,snowfall_sum,wind_gusts_10m_max' },
           { name: 'timezone', value: 'Europe/Madrid' }, { name: 'forecast_days', value: '3' } ] },
-        options: {} },
+        // Sin timeout, n8n espera hasta 5 minutos por intento (15 con los reintentos). Con 10 s, si la
+        // API no responde se pasa a los datos de respaldo en ~35 s como mucho.
+        options: { timeout: 10000 } },
       id: 'a3', name: 'Open-Meteo API', type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, position: [520, 300],
       retryOnFail: true, maxTries: 3, waitBetweenTries: 2000, onError: 'continueRegularOutput' },
     // Si falla (API caida y sin datos guardados), sigue con { error } para que "Generar respuesta" muestre un aviso.
