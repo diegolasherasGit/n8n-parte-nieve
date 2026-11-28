@@ -22,6 +22,7 @@ const dia = f => {
   return s.charAt(0).toUpperCase() + s.slice(1);
 };
 const conAlertas = p.dias.filter(x => x.alertas.length);
+const prevision = x => `${dia(x.fecha)}: ${x.tmin} / ${x.tmax} °C, nieve ${x.nieve_cm} cm, rachas ${x.racha_kmh} km/h${x.alertas.length ? ' (ALERTA)' : ''}`;
 const n = conAlertas.reduce((t, x) => t + x.alertas.length, 0);
 const asunto = `${prueba ? '[Prueba] ' : ''}Parte de nieve ${p.estacion}: ${n === 0 ? 'sin alertas' : `${n} ${n === 1 ? 'alerta' : 'alertas'}`}`;
 
@@ -37,7 +38,7 @@ const texto = [
   ...(conAlertas.length ? conAlertas.map(x => `${dia(x.fecha)}:\n${x.alertas.map(a => `  - ${a}`).join('\n')}`) : ['Sin alertas en los próximos días.']),
   '',
   'Previsión completa:',
-  p.resumen,
+  ...p.dias.map(prevision),
 ].join('\n');
 
 const html = `<div style="font-family:system-ui,sans-serif;color:#1b2a3a">
@@ -47,7 +48,10 @@ ${conAlertas.length ? '' : '<p style="color:#27ae60;font-weight:600">Sin alertas
 ${conAlertas.map(x => `<h3 style="margin:16px 0 4px">${esc(dia(x.fecha))}</h3>
 <ul style="margin:0;color:#c0392b;font-weight:600">${x.alertas.map(a => `<li>${esc(a)}</li>`).join('')}</ul>`).join('\n')}
 <h3 style="margin:16px 0 4px">Previsión completa</h3>
-<pre style="font-family:inherit;margin:0">${esc(p.resumen)}</pre>
+<table style="border-collapse:collapse">
+<tr style="text-align:left;color:#5b6b7c"><th style="padding:4px 12px 4px 0">Día</th><th style="padding:4px 12px 4px 0">Mín / máx</th><th style="padding:4px 12px 4px 0">Nieve</th><th style="padding:4px 12px 4px 0">Rachas</th></tr>
+${p.dias.map(x => `<tr style="${x.alertas.length ? 'color:#c0392b;font-weight:600' : ''}"><td style="padding:4px 12px 4px 0">${esc(dia(x.fecha))}</td><td style="padding:4px 12px 4px 0">${esc(x.tmin)} / ${esc(x.tmax)} °C</td><td style="padding:4px 12px 4px 0">${esc(x.nieve_cm)} cm</td><td style="padding:4px 12px 4px 0">${esc(x.racha_kmh)} km/h</td></tr>`).join('\n')}
+</table>
 </div>`;
 
 return [{ json: { para: cfg.correo.destino, de: cfg.correo.remitente, asunto, texto, html } }];

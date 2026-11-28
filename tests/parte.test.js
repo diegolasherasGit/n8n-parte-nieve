@@ -354,6 +354,10 @@ test('correo: las fechas se escriben como en la web', () => {
   const c = ejecutarNodo('preparar_correo.js', resp, {}, { env: ENV_CORREO, programado: true });
   assert.ok(c.texto.includes('Domingo, 29 nov:'));
   assert.ok(c.html.includes('>Domingo, 29 nov</h3>'));
+  // La prevision completa tambien con fechas legibles, sin el formato AAAA-MM-DD
+  assert.ok(c.texto.includes('Domingo, 29 nov: -3 / 2 °C, nieve 15 cm, rachas 30 km/h (ALERTA)'));
+  assert.ok(c.html.includes('<td style="padding:4px 12px 4px 0">Domingo, 29 nov</td>'));
+  assert.ok(!c.texto.includes('2026-11-29') && !c.html.includes('2026-11-29'));
 });
 
 test('correo de prueba: se envia aunque no haya alertas, marcado como prueba', () => {
