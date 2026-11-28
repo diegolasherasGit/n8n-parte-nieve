@@ -25,7 +25,13 @@ if (d) {
 } else {
   throw new Error('Open-Meteo no responde y todavia no hay datos guardados');
 }
-const dias = d.time.map((fecha, i) => {
+// El dato guardado puede ser viejo: se quitan los dias ya pasados y se marca como caducado si tiene mas de 24 h.
+const MAX_EDAD_MS = 24 * 60 * 60 * 1000;
+const hoy = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' }); // AAAA-MM-DD
+const caducado = Date.now() - Date.parse(actualizado) > MAX_EDAD_MS;
+const indices = d.time.map((_, i) => i).filter(i => origen === 'en directo' || d.time[i] >= hoy);
+const dias = indices.map(i => {
+  const fecha = d.time[i];
   const nieve = d.snowfall_sum[i];
   const racha = d.wind_gusts_10m_max[i];
   const alertas = [];
@@ -46,4 +52,4 @@ const resumen = dias.map(x =>
   `${x.fecha}: ${x.tmin}/${x.tmax} C, nieve ${x.nieve_cm} cm, rachas ${x.racha_kmh} km/h` +
   (x.alertas.length ? ` -> ${x.alertas.join('; ')}` : '')
 ).join('\n');
-return [{ json: { estacion: 'Formigal-Panticosa', origen, actualizado, hayAlertas, resumen, dias } }];
+return [{ json: { estacion: 'Formigal-Panticosa', origen, actualizado, caducado, hayAlertas, resumen, dias } }];

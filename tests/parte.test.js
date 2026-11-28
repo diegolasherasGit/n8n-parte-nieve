@@ -11,9 +11,12 @@ function ejecutarNodo(nombre, json, memoria = {}) {
   return new Function('$input', '$getWorkflowStaticData', code)($input, $getWorkflowStaticData)[0].json;
 }
 
+const diaMadrid = (offset = 0) =>
+  new Date(Date.now() + offset * 86400000).toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' });
+
 const datos = (nieve, racha, tmin) => ({
   daily: {
-    time: ['2026-11-26'],
+    time: [diaMadrid()],
     temperature_2m_max: [2],
     temperature_2m_min: [tmin],
     snowfall_sum: [nieve],
@@ -101,4 +104,52 @@ test('calidad de datos: valores nulos se rechazan', () => {
   ejecutarNodo('generar_parte.js', datos(5, 30, -3), memoria);
   const r = ejecutarNodo('generar_parte.js', datos(null, 30, -3), memoria);
   assert.ok(r.origen.includes('no validos'));
+});
+
+test('dato guardado viejo: quita los dias pasados y lo marca como caducado', () => {
+  const memoria = {
+    ultimo: {
+      actualizado: new Date(Date.now() - 3 * 86400000).toISOString(),
+      daily: {
+        time: [diaMadrid(-2), diaMadrid(-1), diaMadrid(0)],
+        temperature_2m_max: [2, 2, 2],
+        temperature_2m_min: [-3, -3, -3],
+        snowfall_sum: [20, 0, 0],
+        wind_gusts_10m_max: [30, 30, 30],
+      },
+    },
+  };
+  const r = ejecutarNodo('generar_parte.js', { error: 'timeout' }, memoria);
+  assert.strictEqual(r.caducado, true);
+  assert.deepStrictEqual(r.dias.map(x => x.fecha), [diaMadrid(0)]);
+  assert.strictEqual(r.hayAlertas, false); // la nevada de hace 2 dias ya no cuenta
+  const h = ejecutarNodo('generar_html.js', r).html;
+  assert.ok(h.includes('mas de 24 horas'));
+});
+
+test('dato guardado reciente: no se marca como caducado', () => {
+  const memoria = {};
+  ejecutarNodo('generar_parte.js', datos(5, 30, -3), memoria);
+  const r = ejecutarNodo('generar_parte.js', { error: 'timeout' }, memoria);
+  assert.strictEqual(r.caducado, false);
+  assert.strictEqual(r.dias.length, 1);
+});
+
+test('dato en directo: nunca se marca como caducado ni se filtra', () => {
+  const r = ejecutarNodo('generar_parte.js', datos(5, 30, -3));
+  assert.strictEqual(r.caducado, false);
+  assert.strictEqual(r.dias.length, 1);
+});
+
+test('dato guardado sin dias vigentes: la pagina lo indica', () => {
+  const memoria = {
+    ultimo: {
+      actualizado: new Date(Date.now() - 5 * 86400000).toISOString(),
+      daily: { time: [diaMadrid(-5)], temperature_2m_max: [2], temperature_2m_min: [-3], snowfall_sum: [0], wind_gusts_10m_max: [30] },
+    },
+  };
+  const r = ejecutarNodo('generar_parte.js', { error: 'timeout' }, memoria);
+  assert.deepStrictEqual(r.dias, []);
+  const h = ejecutarNodo('generar_html.js', r).html;
+  assert.ok(h.includes('No hay prevision vigente'));
 });

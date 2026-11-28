@@ -13,7 +13,9 @@ Proyecto de **automatización con n8n + API REST + Docker**: genera cada día un
    - Nevada fuerte: >= 10 cm
    - Viento fuerte (posible cierre de remontes): rachas >= 70 km/h
    - Frío intenso: <= -10 °C
-4. **Siempre devuelve datos**: si la API falla (3 reintentos), muestra el **último dato real guardado** e indica su origen y fecha.
+4. **Siempre devuelve datos**: cada vez que la API responde bien, el flujo guarda esa previsión como **datos de respaldo**. Si la API falla (tras 3 reintentos), muestra los datos de respaldo e indica de cuándo son.
+   - Solo se muestran los días de hoy en adelante: los **días ya pasados se quitan**.
+   - Si los datos de respaldo tienen **más de 24 h**, la página avisa de que pueden no estar actualizados (en el JSON, `"caducado": true`).
 5. Dos salidas:
    - `GET /webhook/parte-nieve` → **JSON** (para integrarlo con otros sistemas).
    - `GET /webhook/parte-nieve-web` → **página web** con el parte (la de la imagen).
@@ -30,10 +32,10 @@ docker compose up -d        # n8n en http://localhost:5678
 > Si al importar n8n sustituye el *Path* de un webhook por un código, copia la *Production URL* que muestra el propio nodo (o vuelve a escribir `parte-nieve` / `parte-nieve-web`) y publica de nuevo.
 
 ## Control de calidad de datos
-Antes de usar la respuesta de la API se valida: series completas, misma longitud y valores plausibles (p. ej. temperatura entre -50 y 45 °C). Si algo no cuadra, el flujo no lo usa y recurre al último dato válido, indicándolo en la página.
+Antes de usar la respuesta de la API se valida: series completas, misma longitud y valores plausibles (p. ej. temperatura entre -50 y 45 °C). Si algo no cuadra, el flujo no lo usa y recurre a los datos de respaldo, indicándolo en la página.
 
-## Nota sobre la memoria
-El último dato se guarda en el *static data* del flujo, que n8n solo persiste cuando el flujo está **activo** (ejecuciones de producción, no las de prueba manual).
+## Nota sobre los datos de respaldo
+Se guardan en el *static data* del flujo, que n8n solo conserva en las ejecuciones del flujo **publicado** (webhooks de producción y ejecución diaria), no en las de prueba manual (*Execute workflow*).
 
 ## Tests
 La lógica de las alertas (incluidos los valores límite) tiene tests automáticos, sin dependencias:

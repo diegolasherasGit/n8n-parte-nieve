@@ -23,10 +23,12 @@ h1{margin:0 0 4px} .sub{color:#5b6b7c;margin:0 0 20px}
 .temp{font-size:1.6rem;font-weight:700;margin:4px 0 10px}
 .card p{margin:4px 0} .card ul{margin:8px 0 0;padding-left:18px;color:#c0392b;font-weight:600}
 .sin{color:#27ae60}
+.caducado{background:#fdebd0;border-left:6px solid #e67e22;padding:10px 14px;border-radius:8px;margin-bottom:20px}
 </style></head><body>
 <h1>Parte de nieve - ${esc(p.estacion)}</h1>
 <p class="sub">Datos: Open-Meteo &middot; ${esc(p.origen)} &middot; actualizado ${esc(p.actualizado)}</p>
 <div class="estado">${p.hayAlertas ? 'HAY ALERTAS' : 'SIN ALERTAS'}</div>
-<div class="grid">${tarjetas}</div>
+${p.caducado ? '<div class="caducado"><b>Atencion:</b> estos datos tienen mas de 24 horas y pueden no estar actualizados.</div>' : ''}
+<div class="grid">${tarjetas || '<p>No hay prevision vigente para hoy ni los proximos dias.</p>'}</div>
 </body></html>`;
 return [{ json: { html } }];
