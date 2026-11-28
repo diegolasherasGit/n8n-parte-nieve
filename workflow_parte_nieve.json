@@ -29,6 +29,7 @@
         "options": {}
       },
       "id": "a2",
+      "webhookId": "6f0c2b1e-4a7d-4c1b-9e3a-2d5f8a1c7b01",
       "name": "Webhook JSON",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
@@ -105,6 +106,7 @@
         "options": {}
       },
       "id": "b1",
+      "webhookId": "9a3e5d72-1b8c-4f6e-a2d4-7c0b3e9f5a12",
       "name": "Webhook pagina web",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,

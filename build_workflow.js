@@ -18,10 +18,10 @@ const wf = {
   name: 'Parte de nieve Formigal-Panticosa',
   nodes: [
     { parameters: { rule: { interval: [{ triggerAtHour: 7, triggerAtMinute: 30 }] } }, id: 'a1', name: 'Cada dia 07:30', type: 'n8n-nodes-base.scheduleTrigger', typeVersion: 1.2, position: [0, 0] },
-    { parameters: { httpMethod: 'GET', path: 'parte-nieve', responseMode: 'lastNode', options: {} }, id: 'a2', name: 'Webhook JSON', type: 'n8n-nodes-base.webhook', typeVersion: 2, position: [0, 200] },
+    { parameters: { httpMethod: 'GET', path: 'parte-nieve', responseMode: 'lastNode', options: {} }, id: 'a2', webhookId: '6f0c2b1e-4a7d-4c1b-9e3a-2d5f8a1c7b01', name: 'Webhook JSON', type: 'n8n-nodes-base.webhook', typeVersion: 2, position: [0, 200] },
     api('a3', 'Open-Meteo API (JSON)', [260, 100]),
     code('a4', 'Generar parte', parte, [520, 100]),
-    { parameters: { httpMethod: 'GET', path: 'parte-nieve-web', responseMode: 'responseNode', options: {} }, id: 'b1', name: 'Webhook pagina web', type: 'n8n-nodes-base.webhook', typeVersion: 2, position: [0, 420] },
+    { parameters: { httpMethod: 'GET', path: 'parte-nieve-web', responseMode: 'responseNode', options: {} }, id: 'b1', webhookId: '9a3e5d72-1b8c-4f6e-a2d4-7c0b3e9f5a12', name: 'Webhook pagina web', type: 'n8n-nodes-base.webhook', typeVersion: 2, position: [0, 420] },
     api('b2', 'Open-Meteo API (web)', [260, 420]),
     code('b3', 'Generar parte (web)', parte, [520, 420], { onError: 'continueRegularOutput' }), // si falla, Generar HTML muestra un aviso
     code('b4', 'Generar HTML', html, [780, 420]),

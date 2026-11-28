@@ -27,10 +27,10 @@ docker compose up -d        # n8n en http://localhost:5678
 ```
 1. Crea el usuario local de n8n.
 2. Menú ... → *Import from file* → `workflow_parte_nieve.json`.
-3. Pulsa *Execute workflow* para probar y, si quieres usar los webhooks, activa el flujo (*Active*).
+3. Publica el flujo (*Publish*) para que funcionen los webhooks y la ejecución diaria.
 4. Abre http://localhost:5678/webhook/parte-nieve-web
 
-> Si al importar n8n sustituye el *Path* de un webhook por un código, copia la *Production URL* que muestra el propio nodo (o vuelve a escribir `parte-nieve` / `parte-nieve-web`) y publica de nuevo.
+> Los webhooks llevan un `webhookId` fijo para que n8n conserve los *Path* al importar. Si aun así ves un código en lugar de `parte-nieve` / `parte-nieve-web`, vuelve a escribirlo en el nodo y guarda.
 
 ## Control de calidad de datos
 Antes de usar la respuesta de la API se valida: series completas, misma longitud y valores plausibles (p. ej. temperatura entre -50 y 45 °C). Si algo no cuadra, el flujo no lo usa y recurre a los datos de respaldo, indicándolo en la página.

@@ -167,9 +167,11 @@ test('el HTML escapa el contenido', () => {
   assert.ok(h.includes('&lt;script&gt;'));
 });
 
-test('workflow: la rama web no rompe si falla el parte', () => {
+test('workflow: webhooks con webhookId fijo y la rama web no rompe si falla el parte', () => {
   const wf = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'workflow_parte_nieve.json'), 'utf8'));
   const nodo = n => wf.nodes.find(x => x.name === n);
+  assert.ok(nodo('Webhook JSON').webhookId);
+  assert.ok(nodo('Webhook pagina web').webhookId);
   assert.strictEqual(nodo('Generar parte (web)').onError, 'continueRegularOutput');
   assert.match(nodo('Responder pagina').parameters.options.responseCode, /sinDatos \? 503 : 200/);
 });
