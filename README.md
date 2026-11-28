@@ -59,6 +59,9 @@ La versión de n8n está fijada en `docker-compose.yml` (`2.49.7`); para actuali
 ## Aviso por correo
 Cuando la ejecución de las 07:30 encuentra alertas, se envía un correo con las alertas de cada día y la previsión completa (si se usan datos de respaldo, también lo indica). Sin alertas no se envía nada.
 
+![Aviso por correo con una alerta de viento](captura_correo.png)
+*Ejemplo: previsión real de Open-Meteo, con el umbral de viento bajado a 40 km/h para forzar una alerta, enviado a un servidor de correo de pruebas (Mailpit).*
+
 El nodo *Enviar correo* viene **desactivado**, para que el flujo se pueda importar y publicar sin configurar nada (n8n no deja publicar un flujo con un nodo activo sin su credencial). Para activarlo:
 
 1. **Destinatario**: copia `.env.example` como `.env` y rellena `CORREO_DESTINO` (y si quieres `CORREO_REMITENTE`). El `.env` no se sube a git, así tu correo no queda en el repositorio. Aplica el cambio con `docker compose up -d`.
