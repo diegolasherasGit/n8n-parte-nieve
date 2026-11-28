@@ -95,6 +95,17 @@ SMTP_PASSWORD=la contraseña de aplicación
 ```
 La contraseña tiene que ser una **contraseña de aplicación** (cuenta de Google → Seguridad → Verificación en 2 pasos → Contraseñas de aplicaciones), no la normal. Solo está en tu `.env` y, cifrada, en la base de datos de n8n; no va en `workflow_parte_nieve.json`.
 
+## Seguridad
+Este `docker-compose.yml` está pensado para probar el proyecto en local. Antes de dejar n8n accesible desde fuera:
+- **Cambia la cuenta del editor.** La de demo (`demo@example.com` / `ParteNieve-demo1`) es pública. En el `.env`, pon `N8N_USUARIO` y en `N8N_CONTRASENA_HASH` tu contraseña cifrada con bcrypt (entre comillas simples), que puedes generar así:
+  ```bash
+  docker run --rm --entrypoint node docker.n8n.io/n8nio/n8n:2.49.7 -e "console.log(require('/usr/local/lib/node_modules/n8n/node_modules/bcryptjs').hashSync(process.argv[1], 10))" 'TuContraseña'
+  ```
+- **Desactiva el webhook de prueba** (`PERMITIR_PRUEBA_CORREO=false`): no pide contraseña, así que cualquiera podría hacer que se envíen correos.
+- **Sirve n8n por HTTPS** y quita `N8N_SECURE_COOKIE=false`.
+
+Lo que ya está resuelto: la contraseña del correo solo está en el `.env` (fuera de git) y en el servicio `n8n-init`, que la guarda cifrada en n8n; el servicio `n8n` no la recibe como variable de entorno, así que los nodos *Code* (que pueden leer `$env`) no tienen acceso a ella.
+
 ## Control de calidad de datos
 Antes de usar la respuesta de la API se valida: series completas, misma longitud y valores plausibles (p. ej. temperatura entre -50 y 45 °C). Si algo no cuadra, el flujo no lo usa y recurre a los datos de respaldo, indicándolo en la página.
 
