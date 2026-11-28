@@ -13,7 +13,7 @@ Proyecto de **automatización con n8n + API REST + Docker**: genera cada día un
    - Nevada fuerte: >= 10 cm
    - Viento fuerte (posible cierre de remontes): rachas >= 70 km/h
    - Frío intenso: <= -10 °C
-4. **Siempre devuelve datos**: cada vez que la API responde bien, el flujo guarda esa previsión como **datos de respaldo**. Si la API falla (tras 3 reintentos), muestra los datos de respaldo e indica de cuándo son.
+4. **Siempre devuelve datos**: cada vez que la API responde bien, el flujo guarda esa previsión como **datos de respaldo**. Si la API falla (3 intentos, de 10 s como mucho cada uno), muestra los datos de respaldo e indica de cuándo son.
    - Solo se muestran los días de hoy en adelante: los **días ya pasados se quitan**.
    - Si los datos de respaldo tienen **más de 24 h**, la página avisa de que pueden no estar actualizados (en el JSON, `"caducado": true`).
    - Si todavía no hay datos de respaldo, responde con **HTTP 503**: la página web muestra un aviso de "parte no disponible" y el JSON devuelve `{ "error": "..." }`, en lugar de un error de n8n.
@@ -56,7 +56,7 @@ Para pararlo: `docker compose down` (con `-v` borra también los datos de n8n).
 ## Decisiones técnicas
 - **El código de los nodos vive en `src/`, no solo dentro de n8n.** Así se versiona como código normal, los cambios se ven en los diffs y la lógica se prueba con `node --test` sin levantar n8n. `build_workflow.js` genera el flujo a partir de `src/`, y el CI falla si el JSON exportado no coincide con el código.
 - **Una sola cadena para todos los disparadores.** La ejecución diaria y los webhooks comparten la llamada a la API y la lógica de alertas; solo cambia la salida (*Responder* o *Preparar correo*). No hay dos copias de la lógica que puedan desincronizarse.
-- **Ante un fallo, responder con lo que se sabe.** Reintentos, validación de los datos de la API, datos de respaldo que avisan cuando tienen más de 24 h y un 503 explícito cuando no hay nada. La respuesta siempre indica de dónde salen los datos.
+- **Ante un fallo, responder con lo que se sabe.** Reintentos con tiempo límite (si la API se cuelga, se responde en unos 35 s y no en 15 min), validación de los datos de la API, datos de respaldo que avisan cuando tienen más de 24 h y un 503 explícito cuando no hay nada. La respuesta siempre indica de dónde salen los datos.
 - **Configuración por variables de entorno, con valores por defecto.** El mismo flujo sirve para otra estación u otros umbrales sin tocarlo, y no hay que configurar nada para probarlo.
 - **Arranque reproducible y sin pasos manuales.** Versión de n8n fijada, flujo con id fijo que `n8n-init` importa y publica en cada arranque (sin duplicarlo) y Mailpit para probar el correo sin cuentas reales. La prueba de extremo a extremo lo comprueba en cada push.
 - **Los secretos, fuera del repositorio y del flujo.** La contraseña del correo solo está en el `.env` (ignorado por git) y en `n8n-init`, que crea la credencial cifrada; el servicio `n8n` no la recibe. El webhook que envía correos sin contraseña viene desactivado por defecto en el código.
@@ -101,7 +101,7 @@ SMTP_SSL=true
 SMTP_USER=tu.direccion@gmail.com
 SMTP_PASSWORD=la contraseña de aplicación
 ```
-La contraseña tiene que ser una **contraseña de aplicación** (cuenta de Google → Seguridad → Verificación en 2 pasos → Contraseñas de aplicaciones), no la normal. Solo está en tu `.env` y, cifrada, en la base de datos de n8n; no va en `workflow_parte_nieve.json`.
+La contraseña tiene que ser una **contraseña de aplicación** (cuenta de Google → Seguridad → Verificación en 2 pasos → Contraseñas de aplicaciones), no la normal.
 
 ## Seguridad
 Este `docker-compose.yml` está pensado para probar el proyecto en local. Antes de dejar n8n accesible desde fuera:
@@ -109,6 +109,7 @@ Este `docker-compose.yml` está pensado para probar el proyecto en local. Antes 
   ```bash
   docker run --rm --entrypoint node docker.n8n.io/n8nio/n8n:2.49.7 -e "console.log(require('/usr/local/lib/node_modules/n8n/node_modules/bcryptjs').hashSync(process.argv[1], 10))" 'TuContraseña'
   ```
+- **La cuenta del editor se gestiona solo desde el `.env`.** n8n la vuelve a aplicar en cada arranque, así que si cambias la contraseña desde el editor, se pierde al reiniciar.
 - **Desactiva el webhook de prueba** (`PERMITIR_PRUEBA_CORREO=false`): no pide contraseña, así que cualquiera podría hacer que se envíen correos.
 - **Sirve n8n por HTTPS** y quita `N8N_SECURE_COOKIE=false`.
 
@@ -121,7 +122,7 @@ Antes de usar la respuesta de la API se valida: series completas, misma longitud
 Se guardan en el *static data* del flujo, que n8n solo conserva en las ejecuciones del flujo **publicado** (webhooks de producción y ejecución diaria), no en las de prueba manual (*Execute workflow*).
 
 ## Tests
-La lógica de las alertas (incluidos los valores límite) tiene tests automáticos, sin dependencias:
+El código de todos los nodos tiene tests automáticos (`tests/parte.test.js`, sin dependencias): alertas y sus valores límite, configuración, datos de respaldo (caducidad, días pasados, coordenadas), página web, correo y la estructura del flujo exportado.
 ```bash
 node --test
 ```
