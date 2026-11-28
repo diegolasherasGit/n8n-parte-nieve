@@ -58,7 +58,7 @@ test('varias alertas el mismo dia', () => {
 
 test('el HTML se genera y marca las alertas', () => {
   const parte = ejecutarNodo('generar_parte.js', datos(14, 85, -12));
-  const h = ejecutarNodo('generar_html.js', parte).html;
+  const h = ejecutarNodo('generar_respuesta.js', parte).html;
   assert.ok(h.includes('HAY ALERTAS'));
   assert.ok(h.includes('Formigal-Panticosa'));
 });
@@ -123,7 +123,7 @@ test('dato guardado viejo: quita los dias pasados y lo marca como caducado', () 
   assert.strictEqual(r.caducado, true);
   assert.deepStrictEqual(r.dias.map(x => x.fecha), [diaMadrid(0)]);
   assert.strictEqual(r.hayAlertas, false); // la nevada de hace 2 dias ya no cuenta
-  const h = ejecutarNodo('generar_html.js', r).html;
+  const h = ejecutarNodo('generar_respuesta.js', r).html;
   assert.ok(h.includes('mas de 24 horas'));
 });
 
@@ -150,34 +150,57 @@ test('dato guardado sin dias vigentes: la pagina lo indica', () => {
   };
   const r = ejecutarNodo('generar_parte.js', { error: 'timeout' }, memoria);
   assert.deepStrictEqual(r.dias, []);
-  const h = ejecutarNodo('generar_html.js', r).html;
+  const h = ejecutarNodo('generar_respuesta.js', r).html;
   assert.ok(h.includes('No hay prevision vigente'));
 });
 
 test('sin datos (error del nodo anterior): pagina de aviso en vez de error 500', () => {
-  const h = ejecutarNodo('generar_html.js', { error: 'Open-Meteo no responde y todavia no hay datos guardados' });
+  const h = ejecutarNodo('generar_respuesta.js', { error: 'Open-Meteo no responde y todavia no hay datos guardados' });
   assert.strictEqual(h.sinDatos, true);
   assert.ok(h.html.includes('Parte de nieve no disponible'));
   assert.ok(h.html.includes('no hay datos guardados'));
 });
 
 test('el HTML escapa el contenido', () => {
-  const h = ejecutarNodo('generar_html.js', { error: '<script>alert(1)</script>' }).html;
+  const h = ejecutarNodo('generar_respuesta.js', { error: '<script>alert(1)</script>' }).html;
   assert.ok(!h.includes('<script>'));
   assert.ok(h.includes('&lt;script&gt;'));
 });
 
-test('workflow: webhooks con webhookId fijo y la rama web no rompe si falla el parte', () => {
+test('workflow: una sola cadena para los tres disparadores', () => {
   const wf = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'workflow_parte_nieve.json'), 'utf8'));
   const nodo = n => wf.nodes.find(x => x.name === n);
-  assert.ok(nodo('Webhook JSON').webhookId);
-  assert.ok(nodo('Webhook pagina web').webhookId);
-  assert.strictEqual(nodo('Generar parte (web)').onError, 'continueRegularOutput');
-  assert.match(nodo('Responder pagina').parameters.options.responseCode, /sinDatos \? 503 : 200/);
+  const siguiente = n => wf.connections[n].main[0].map(c => c.node);
+  for (const t of ['Cada dia 07:30', 'Webhook JSON', 'Webhook pagina web']) assert.deepStrictEqual(siguiente(t), ['Open-Meteo API']);
+  assert.deepStrictEqual(siguiente('Open-Meteo API'), ['Generar parte']);
+  assert.deepStrictEqual(siguiente('Generar parte'), ['Generar respuesta']);
+  assert.deepStrictEqual(siguiente('Generar respuesta'), ['Responder']);
+  assert.strictEqual(wf.nodes.filter(x => x.type === 'n8n-nodes-base.httpRequest').length, 1);
+  for (const w of ['Webhook JSON', 'Webhook pagina web']) {
+    assert.ok(nodo(w).webhookId);
+    assert.strictEqual(nodo(w).parameters.responseMode, 'responseNode');
+  }
+  assert.strictEqual(nodo('Generar parte').onError, 'continueRegularOutput');
+  const r = nodo('Responder').parameters;
+  assert.match(r.options.responseCode, /sinDatos \? 503 : 200/);
+  assert.match(r.responseBody, /Webhook pagina web'\)\.isExecuted \? \$json\.html : JSON\.stringify\(\$json\.parte/);
 });
 
 test('el aviso no muestra la referencia de linea que anade n8n', () => {
-  const h = ejecutarNodo('generar_html.js', { error: 'Open-Meteo no responde y todavia no hay datos guardados [line 26]' }).html;
+  const h = ejecutarNodo('generar_respuesta.js', { error: 'Open-Meteo no responde y todavia no hay datos guardados [line 26]' }).html;
   assert.ok(h.includes('no hay datos guardados</p>'));
   assert.ok(!h.includes('[line'));
+});
+
+test('respuesta: incluye el parte para el JSON y la pagina web', () => {
+  const parte = ejecutarNodo('generar_parte.js', datos(0, 30, -3));
+  const r = ejecutarNodo('generar_respuesta.js', parte);
+  assert.strictEqual(r.sinDatos, false);
+  assert.deepStrictEqual(r.parte, parte);
+  assert.ok(r.html.includes('<!doctype html>'));
+});
+
+test('respuesta: sin datos, el JSON lleva el error sin la referencia de linea', () => {
+  const r = ejecutarNodo('generar_respuesta.js', { error: 'Open-Meteo no responde y todavia no hay datos guardados [line 30]' });
+  assert.deepStrictEqual(r.parte, { error: 'Open-Meteo no responde y todavia no hay datos guardados' });
 });

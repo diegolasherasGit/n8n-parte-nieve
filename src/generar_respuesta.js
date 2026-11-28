@@ -1,8 +1,11 @@
-// Nodo "Generar HTML" (Code, Run Once for All Items)
+// Nodo "Generar respuesta" (Code, Run Once for All Items)
+// Prepara las dos respuestas: el parte en JSON y la página web. "Responder" elige cuál enviar según el webhook.
 const p = $input.first().json;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-// Si "Generar parte (web)" fallo (onError: continuar), llega { error } en vez del parte: se muestra una pagina de aviso.
+
+// Si "Generar parte" falló (onError: continuar), llega { error } en vez del parte: aviso y código 503.
 if (p.error || !Array.isArray(p.dias)) {
+  const detalle = String(p.error || 'respuesta inesperada').replace(/\s*\[line \d+\]$/, '');
   const html = `<!doctype html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Parte de nieve - sin datos</title>
@@ -10,10 +13,11 @@ if (p.error || !Array.isArray(p.dias)) {
 .aviso{background:#fff;border-radius:12px;padding:20px;border-top:6px solid #e67e22;max-width:640px}</style></head><body>
 <div class="aviso"><h1>Parte de nieve no disponible</h1>
 <p>No se ha podido obtener la prevision y todavia no hay datos guardados. Vuelve a intentarlo en unos minutos.</p>
-<p class="sub">Detalle: ${esc(String(p.error || 'respuesta inesperada').replace(/\s*\[line \d+\]$/, ''))}</p></div>
+<p class="sub">Detalle: ${esc(detalle)}</p></div>
 </body></html>`;
-  return [{ json: { html, sinDatos: true } }];
+  return [{ json: { html, parte: { error: detalle }, sinDatos: true } }];
 }
+
 const tarjetas = p.dias.map(x => `
   <div class="card ${x.alertas.length ? 'alerta' : 'ok'}">
     <h2>${esc(x.fecha)}</h2>
@@ -44,4 +48,4 @@ h1{margin:0 0 4px} .sub{color:#5b6b7c;margin:0 0 20px}
 ${p.caducado ? '<div class="caducado"><b>Atencion:</b> estos datos tienen mas de 24 horas y pueden no estar actualizados.</div>' : ''}
 <div class="grid">${tarjetas || '<p>No hay prevision vigente para hoy ni los proximos dias.</p>'}</div>
 </body></html>`;
-return [{ json: { html } }];
+return [{ json: { html, parte: p, sinDatos: false } }];

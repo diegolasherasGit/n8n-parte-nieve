@@ -16,10 +16,17 @@ Proyecto de **automatización con n8n + API REST + Docker**: genera cada día un
 4. **Siempre devuelve datos**: cada vez que la API responde bien, el flujo guarda esa previsión como **datos de respaldo**. Si la API falla (tras 3 reintentos), muestra los datos de respaldo e indica de cuándo son.
    - Solo se muestran los días de hoy en adelante: los **días ya pasados se quitan**.
    - Si los datos de respaldo tienen **más de 24 h**, la página avisa de que pueden no estar actualizados (en el JSON, `"caducado": true`).
-   - Si todavía no hay datos de respaldo, la página web responde con **HTTP 503** y un aviso de "parte no disponible", en lugar de un error de n8n.
+   - Si todavía no hay datos de respaldo, responde con **HTTP 503**: la página web muestra un aviso de "parte no disponible" y el JSON devuelve `{ "error": "..." }`, en lugar de un error de n8n.
 5. Dos salidas:
    - `GET /webhook/parte-nieve` → **JSON** (para integrarlo con otros sistemas).
    - `GET /webhook/parte-nieve-web` → **página web** con el parte (la de la imagen).
+
+```
+Cada dia 07:30 ──┐
+Webhook JSON ────┼─► Open-Meteo API ─► Generar parte ─► Generar respuesta ─► Responder
+Webhook web ─────┘
+```
+Los tres disparadores comparten la misma cadena. *Responder* envía JSON o HTML según el webhook que se llamó; en la ejecución de las 07:30 no hay nadie esperando y no hace nada (sirve para refrescar los datos de respaldo).
 
 ## Ejecutarlo
 ```bash
@@ -48,7 +55,7 @@ Se ejecutan también en **GitHub Actions** en cada push (`.github/workflows/test
 ## Estructura
 ```
 src/generar_parte.js    lógica de alertas (nodo Code)
-src/generar_html.js     página web del parte (nodo Code)
+src/generar_respuesta.js  respuesta JSON y página web del parte (nodo Code)
 tests/parte.test.js     tests (node:test)
 build_workflow.js       genera workflow_parte_nieve.json desde src/
 workflow_parte_nieve.json   flujo para importar en n8n
