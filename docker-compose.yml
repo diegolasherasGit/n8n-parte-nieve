@@ -1,29 +1,78 @@
+# Todo listo con un solo comando:  docker compose up -d
+#   - Parte de nieve (web):   http://localhost:5678/webhook/parte-nieve-web
+#   - Parte de nieve (JSON):  http://localhost:5678/webhook/parte-nieve
+#   - Probar el correo:       http://localhost:5678/webhook/parte-nieve-probar-correo
+#   - Correos recibidos:      http://localhost:8025   (Mailpit)
+#   - Editor de n8n:          http://localhost:5678   (demo@example.com / ParteNieve-demo1)
+# Cualquier valor se puede cambiar en un archivo .env (ver .env.example), sin tocar este archivo.
+
+x-n8n: &n8n
+  # Version fija para que el entorno sea reproducible. Para actualizar, cambiala aqui a proposito.
+  image: docker.n8n.io/n8nio/n8n:2.49.7
+  volumes:
+    - n8n_data:/home/node/.n8n
+
 services:
+  # Servidor de correo de pruebas: recibe los correos y los muestra en http://localhost:8025 (no los entrega).
+  mailpit:
+    image: axllent/mailpit:v1.34.0
+    restart: unless-stopped
+    ports:
+      - "8025:8025"
+
+  # Se ejecuta una vez en cada arranque: credencial SMTP, importa el flujo y lo publica (docker/init.sh).
+  n8n-init:
+    <<: *n8n
+    entrypoint: ["/bin/sh", "/proyecto/docker/init.sh"]
+    restart: "no"
+    environment:
+      - GENERIC_TIMEZONE=Europe/Madrid
+      - TZ=Europe/Madrid
+      # Servidor de correo. Por defecto, Mailpit. Para enviar de verdad (p. ej. Gmail), ver .env.example
+      - SMTP_HOST=${SMTP_HOST:-mailpit}
+      - SMTP_PORT=${SMTP_PORT:-1025}
+      - SMTP_SSL=${SMTP_SSL:-false}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+    volumes:
+      - n8n_data:/home/node/.n8n
+      - ./workflow_parte_nieve.json:/proyecto/workflow_parte_nieve.json:ro
+      - ./docker/init.sh:/proyecto/docker/init.sh:ro
+
   n8n:
-    # Version fija para que el entorno sea reproducible. Para actualizar, cambiala aqui a proposito.
-    image: docker.n8n.io/n8nio/n8n:2.49.7
+    <<: *n8n
     container_name: n8n
     restart: unless-stopped
+    depends_on:
+      n8n-init:
+        condition: service_completed_successfully
+      mailpit:
+        condition: service_started
     ports:
       - "5678:5678"
     environment:
       - GENERIC_TIMEZONE=Europe/Madrid
       - TZ=Europe/Madrid
       - N8N_SECURE_COOKIE=false   # solo para uso local por http
+      # Cuenta del editor creada automaticamente (sin formulario de registro).
+      # La contrasena va cifrada con bcrypt; los $ se escriben $$ en docker-compose.
+      - N8N_INSTANCE_OWNER_MANAGED_BY_ENV=true
+      - N8N_INSTANCE_OWNER_EMAIL=${N8N_USUARIO:-demo@example.com}
+      - N8N_INSTANCE_OWNER_FIRST_NAME=Demo
+      - N8N_INSTANCE_OWNER_LAST_NAME=Parte de nieve
+      - N8N_INSTANCE_OWNER_PASSWORD_HASH=${N8N_CONTRASENA_HASH:-$$2a$$10$$9jLpTVDj2CYjI.OsdZnQDOKB5e8iwHMoPvR2b0w/lBISmSzaop3i6}
       - N8N_BLOCK_ENV_ACCESS_IN_NODE=false   # permite al nodo "Configuracion" leer las variables de abajo
-      # Configuracion del parte (si se quita una, se usa el valor por defecto que se indica)
-      - ESTACION=Formigal-Panticosa
-      - LATITUD=42.7656
-      - LONGITUD=-0.3694
-      - ALTITUD=1800              # metros
-      - UMBRAL_NIEVE_CM=10        # alerta si nieve >= este valor
-      - UMBRAL_RACHA_KMH=70       # alerta si rachas >= este valor
-      - UMBRAL_FRIO_C=-10         # alerta si temperatura minima <= este valor
-      # Aviso por correo: se leen del archivo .env (no se sube a git). Ver .env.example
-      - CORREO_DESTINO=${CORREO_DESTINO:-}
-      - CORREO_REMITENTE=${CORREO_REMITENTE:-}
-    volumes:
-      - n8n_data:/home/node/.n8n
+      # Configuracion del parte
+      - ESTACION=${ESTACION:-Formigal-Panticosa}
+      - LATITUD=${LATITUD:-42.7656}
+      - LONGITUD=${LONGITUD:--0.3694}
+      - ALTITUD=${ALTITUD:-1800}                    # metros
+      - UMBRAL_NIEVE_CM=${UMBRAL_NIEVE_CM:-10}      # alerta si nieve >= este valor
+      - UMBRAL_RACHA_KMH=${UMBRAL_RACHA_KMH:-70}    # alerta si rachas >= este valor
+      - UMBRAL_FRIO_C=${UMBRAL_FRIO_C:--10}         # alerta si temperatura minima <= este valor
+      # Aviso por correo
+      - CORREO_DESTINO=${CORREO_DESTINO:-operaciones@example.com}
+      - CORREO_REMITENTE=${CORREO_REMITENTE:-Parte de nieve <avisos@example.com>}
 
 volumes:
   n8n_data:

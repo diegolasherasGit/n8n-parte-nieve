@@ -5,9 +5,9 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 // Ejecuta el codigo de un nodo Code fuera de n8n, simulando $input, $env, $() y el static data.
-// programado: simula que el flujo lo ha lanzado "Cada dia 07:30" (y no un webhook).
+// programado / prueba: simula que el flujo lo ha lanzado "Cada dia 07:30" o "Webhook probar correo".
 // Devuelve el json del primer item, o null si el nodo no devuelve ninguno.
-function ejecutarNodo(nombre, json, memoria = {}, { env = {}, cfg, programado = false } = {}) {
+function ejecutarNodo(nombre, json, memoria = {}, { env = {}, cfg, programado = false, prueba = false } = {}) {
   const code = fs.readFileSync(path.join(__dirname, '..', 'src', nombre), 'utf8');
   const $input = { first: () => ({ json }) };
   const $getWorkflowStaticData = () => memoria;
@@ -15,6 +15,7 @@ function ejecutarNodo(nombre, json, memoria = {}, { env = {}, cfg, programado = 
   const $ = nodo => {
     if (nodo === 'Configuracion') return { first: () => ({ json: config }) };
     if (nodo === 'Cada dia 07:30') return { isExecuted: programado };
+    if (nodo === 'Webhook probar correo') return { isExecuted: prueba };
     throw new Error(`nodo inesperado: ${nodo}`);
   };
   const salida = new Function('$input', '$getWorkflowStaticData', '$env', '$', code)($input, $getWorkflowStaticData, env, $);
@@ -181,7 +182,8 @@ test('workflow: una sola cadena para los tres disparadores', () => {
   const wf = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'workflow_parte_nieve.json'), 'utf8'));
   const nodo = n => wf.nodes.find(x => x.name === n);
   const siguiente = n => wf.connections[n].main[0].map(c => c.node);
-  for (const t of ['Cada dia 07:30', 'Webhook JSON', 'Webhook pagina web']) assert.deepStrictEqual(siguiente(t), ['Configuracion']);
+  assert.strictEqual(wf.id, 'ParteNieveFormig'); // docker/init.sh lo importa y publica con este id
+  for (const t of ['Cada dia 07:30', 'Webhook JSON', 'Webhook pagina web', 'Webhook probar correo']) assert.deepStrictEqual(siguiente(t), ['Configuracion']);
   assert.deepStrictEqual(siguiente('Configuracion'), ['Open-Meteo API']);
   assert.deepStrictEqual(siguiente('Open-Meteo API'), ['Generar parte']);
   assert.deepStrictEqual(siguiente('Generar parte'), ['Generar respuesta']);
@@ -191,18 +193,23 @@ test('workflow: una sola cadena para los tres disparadores', () => {
   assert.strictEqual(correo.type, 'n8n-nodes-base.emailSend');
   assert.strictEqual(correo.parameters.toEmail, '={{ $json.para }}');
   assert.strictEqual(correo.parameters.options.appendAttribution, false);
-  assert.ok(!correo.credentials, 'la credencial SMTP no debe ir en el flujo exportado');
-  // Desactivado de serie: si no, n8n no deja publicar el flujo hasta crear la credencial SMTP
-  assert.strictEqual(correo.disabled, true);
+  // La credencial la crea docker/init.sh con este id; en el flujo solo va la referencia, sin contrasena
+  assert.deepStrictEqual(correo.credentials, { smtp: { id: 'SmtpParteNieve01', name: 'SMTP parte de nieve' } });
+  assert.ok(!correo.disabled);
+  // "Preparar correo" mas arriba que "Responder": n8n envia el correo antes de responder al webhook
+  assert.ok(nodo('Preparar correo').position[1] < nodo('Responder').position[1]);
+  const init = fs.readFileSync(path.join(__dirname, '..', 'docker', 'init.sh'), 'utf8');
+  assert.ok(init.includes("id: 'SmtpParteNieve01'"));
   assert.strictEqual(wf.nodes.filter(x => x.type === 'n8n-nodes-base.httpRequest').length, 1);
-  for (const w of ['Webhook JSON', 'Webhook pagina web']) {
+  for (const w of ['Webhook JSON', 'Webhook pagina web', 'Webhook probar correo']) {
     assert.ok(nodo(w).webhookId);
     assert.strictEqual(nodo(w).parameters.responseMode, 'responseNode');
   }
   assert.strictEqual(nodo('Generar parte').onError, 'continueRegularOutput');
   const r = nodo('Responder').parameters;
   assert.match(r.options.responseCode, /sinDatos \? 503 : 200/);
-  assert.match(r.responseBody, /Webhook pagina web'\)\.isExecuted \? \$json\.html : JSON\.stringify\(\$json\.parte/);
+  assert.ok(r.responseBody.startsWith("={{ $('Webhook pagina web').isExecuted ? $json.html : JSON.stringify($('Webhook probar correo').isExecuted ?"));
+  assert.ok(r.responseBody.includes(': $json.parte, null, 2) }}'));
   // Las coordenadas salen de "Configuracion", no estan escritas en el nodo
   const q = Object.fromEntries(nodo('Open-Meteo API').parameters.queryParameters.parameters.map(p => [p.name, p.value]));
   assert.strictEqual(q.latitude, '={{ $json.latitud }}');
@@ -347,4 +354,23 @@ test('correo: las fechas se escriben como en la web', () => {
   const c = ejecutarNodo('preparar_correo.js', resp, {}, { env: ENV_CORREO, programado: true });
   assert.ok(c.texto.includes('Domingo, 29 nov:'));
   assert.ok(c.html.includes('>Domingo, 29 nov</h3>'));
+});
+
+test('correo de prueba: se envia aunque no haya alertas, marcado como prueba', () => {
+  const c = ejecutarNodo('preparar_correo.js', respuestaCon(0, 30, -3), {}, { env: ENV_CORREO, prueba: true });
+  assert.strictEqual(c.asunto, '[Prueba] Parte de nieve Formigal-Panticosa: sin alertas');
+  assert.ok(c.texto.includes('Sin alertas en los próximos días.'));
+  assert.ok(c.texto.includes('Correo de prueba'));
+});
+
+test('correo de prueba: con alertas, las incluye', () => {
+  const c = ejecutarNodo('preparar_correo.js', respuestaCon(14, 30, -3), {}, { env: ENV_CORREO, prueba: true });
+  assert.strictEqual(c.asunto, '[Prueba] Parte de nieve Formigal-Panticosa: 1 alerta');
+  assert.ok(c.html.includes('NEVADA FUERTE'));
+});
+
+test('correo de prueba: sin destinatario o sin datos no se envia', () => {
+  assert.strictEqual(ejecutarNodo('preparar_correo.js', respuestaCon(0, 30, -3), {}, { prueba: true }), null);
+  const sinDatos = ejecutarNodo('generar_respuesta.js', { error: 'x' });
+  assert.strictEqual(ejecutarNodo('preparar_correo.js', sinDatos, {}, { env: ENV_CORREO, prueba: true }), null);
 });

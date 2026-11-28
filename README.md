@@ -17,31 +17,44 @@ Proyecto de **automatización con n8n + API REST + Docker**: genera cada día un
    - Solo se muestran los días de hoy en adelante: los **días ya pasados se quitan**.
    - Si los datos de respaldo tienen **más de 24 h**, la página avisa de que pueden no estar actualizados (en el JSON, `"caducado": true`).
    - Si todavía no hay datos de respaldo, responde con **HTTP 503**: la página web muestra un aviso de "parte no disponible" y el JSON devuelve `{ "error": "..." }`, en lugar de un error de n8n.
-5. Tres salidas:
+5. Cuatro salidas:
    - `GET /webhook/parte-nieve` → **JSON** (para integrarlo con otros sistemas).
    - `GET /webhook/parte-nieve-web` → **página web** con el parte (la de la imagen).
-   - **Aviso por correo** en la ejecución de las 07:30, solo si hay alertas. Viene desactivado; se activa en 3 pasos ([aviso por correo](#aviso-por-correo)).
+   - **Aviso por correo** en la ejecución de las 07:30, solo si hay alertas.
+   - `GET /webhook/parte-nieve-probar-correo` → envía el correo **al momento** (aunque no haya alertas, marcado como `[Prueba]`), para poder verlo sin esperar.
 
 ```
-Cada dia 07:30 ──┐                                                                       ┌─► Responder
-Webhook JSON ────┼─► Configuracion ─► Open-Meteo API ─► Generar parte ─► Generar respuesta ┤
-Webhook web ─────┘                                                                       └─► Preparar correo ─► Enviar correo
+Cada dia 07:30 ─────────┐                                                                       ┌─► Preparar correo ─► Enviar correo
+Webhook JSON ───────────┤                                                                       │
+Webhook web ────────────┼─► Configuracion ─► Open-Meteo API ─► Generar parte ─► Generar respuesta ┤
+Webhook probar correo ──┘                                                                       └─► Responder
 ```
-Los tres disparadores comparten la misma cadena. *Responder* envía JSON o HTML según el webhook que se llamó; en la ejecución de las 07:30 no hay nadie esperando y no hace nada (sirve para refrescar los datos de respaldo). *Preparar correo* solo deja pasar la ejecución de las 07:30 cuando hay alertas y hay destinatario: visitar la web nunca envía correos.
+Todos los disparadores comparten la misma cadena. *Preparar correo* solo deja pasar la ejecución de las 07:30 con alertas o el webhook de prueba: visitar la web o el JSON nunca envía correos. *Responder* envía JSON o HTML según el webhook que se llamó; en la ejecución de las 07:30 no hay nadie esperando y no hace nada (sirve para refrescar los datos de respaldo).
 
 ## Ejecutarlo
+Solo hace falta Docker. Sin cuentas, sin claves y sin pasos manuales:
 ```bash
-docker compose up -d        # n8n en http://localhost:5678
+docker compose up -d
 ```
-1. Crea el usuario local de n8n.
-2. Menú ... → *Import from file* → `workflow_parte_nieve.json`.
-3. Publica el flujo (*Publish*) para que funcionen los webhooks y la ejecución diaria.
-4. Abre http://localhost:5678/webhook/parte-nieve-web
+En unos segundos está todo listo:
 
-> Los webhooks llevan un `webhookId` fijo para que n8n conserve los *Path* al importar. Si aun así ves un código en lugar de `parte-nieve` / `parte-nieve-web`, vuelve a escribirlo en el nodo y guarda.
+| Qué | Dónde |
+|---|---|
+| Parte de nieve (página web) | http://localhost:5678/webhook/parte-nieve-web |
+| Parte de nieve (JSON) | http://localhost:5678/webhook/parte-nieve |
+| Enviar un correo de prueba | http://localhost:5678/webhook/parte-nieve-probar-correo |
+| Ver los correos enviados (Mailpit) | http://localhost:8025 |
+| Editor de n8n, para ver el flujo | http://localhost:5678 · usuario `demo@example.com` · contraseña `ParteNieve-demo1` |
+
+Qué hace `docker compose up -d` (`docker-compose.yml`):
+- **mailpit**: servidor de correo de pruebas. Recibe los correos del flujo y los muestra en una web, sin entregarlos a nadie.
+- **n8n-init**: se ejecuta antes de n8n en cada arranque (`docker/init.sh`). Crea la credencial SMTP, importa `workflow_parte_nieve.json` y lo publica. El flujo tiene un id fijo, así que en cada arranque se actualiza en lugar de duplicarse.
+- **n8n**: arranca con la cuenta del editor ya creada (`N8N_INSTANCE_OWNER_*`) y el flujo publicado.
+
+Para pararlo: `docker compose down` (con `-v` borra también los datos de n8n).
 
 ## Configuración
-Se cambia en `docker-compose.yml` (luego `docker compose up -d` para aplicarla). No hace falta tocar el flujo.
+Todo tiene un valor por defecto. Para cambiar algo, copia `.env.example` como `.env`, cambia lo que quieras y vuelve a lanzar `docker compose up -d`. El `.env` no se sube a git.
 
 | Variable | Por defecto | Qué es |
 |---|---|---|
@@ -51,29 +64,35 @@ Se cambia en `docker-compose.yml` (luego `docker compose up -d` para aplicarla).
 | `UMBRAL_NIEVE_CM` | `10` | Alerta de nevada si nieve >= valor |
 | `UMBRAL_RACHA_KMH` | `70` | Alerta de viento si rachas >= valor |
 | `UMBRAL_FRIO_C` | `-10` | Alerta de frío si mínima <= valor |
+| `CORREO_DESTINO` | `operaciones@example.com` | A quién se envía el aviso |
+| `CORREO_REMITENTE` | `Parte de nieve <avisos@example.com>` | Quién lo envía |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_SSL`, `SMTP_USER`, `SMTP_PASSWORD` | Mailpit (`mailpit`, `1025`, `false`) | Servidor de correo ([enviar de verdad](#enviar-correos-de-verdad)) |
+| `N8N_USUARIO`, `N8N_CONTRASENA_HASH` | `demo@example.com`, hash de `ParteNieve-demo1` | Cuenta del editor de n8n |
 
-El nodo *Configuracion* las lee con `$env`, por eso el compose incluye `N8N_BLOCK_ENV_ACCESS_IN_NODE=false`. Si falta una variable se usa el valor por defecto; si tiene un valor que no es un número, el flujo falla con un mensaje que lo indica. Si cambias las coordenadas, los datos de respaldo del punto anterior no se usan.
+El nodo *Configuracion* lee las variables del parte con `$env`, por eso el compose incluye `N8N_BLOCK_ENV_ACCESS_IN_NODE=false`. Si una tiene un valor que no es un número, el flujo falla con un mensaje que lo indica. Si cambias las coordenadas, los datos de respaldo del punto anterior no se usan.
 
 La versión de n8n está fijada en `docker-compose.yml` (`2.49.7`); para actualizar, cámbiala ahí.
 
 ## Aviso por correo
 Cuando la ejecución de las 07:30 encuentra alertas, se envía un correo con las alertas de cada día y la previsión completa (si se usan datos de respaldo, también lo indica). Sin alertas no se envía nada.
 
+Para verlo sin esperar, abre http://localhost:5678/webhook/parte-nieve-probar-correo y después http://localhost:8025.
+
 ![Aviso por correo con una alerta de viento](captura_correo.png)
 *Ejemplo: previsión real de Open-Meteo, con el umbral de viento bajado a 40 km/h para forzar una alerta, enviado a un servidor de correo de pruebas (Mailpit).*
 
-El nodo *Enviar correo* viene **desactivado**, para que el flujo se pueda importar y publicar sin configurar nada (n8n no deja publicar un flujo con un nodo activo sin su credencial). Para activarlo:
-
-1. **Destinatario**: copia `.env.example` como `.env` y rellena `CORREO_DESTINO` (y si quieres `CORREO_REMITENTE`). El `.env` no se sube a git, así tu correo no queda en el repositorio. Aplica el cambio con `docker compose up -d`.
-2. **Servidor de correo (SMTP)**: en n8n, abre el nodo *Enviar correo* → *Credential* → *Create new credential* y rellena los datos de tu proveedor. Con **Gmail**:
-   - *User*: tu dirección de Gmail · *Password*: una **contraseña de aplicación** (no la normal; se crea en tu cuenta de Google → Seguridad → Verificación en 2 pasos → Contraseñas de aplicaciones).
-   - *Host*: `smtp.gmail.com` · *Port*: `465` · *SSL/TLS*: activado.
-   - Con Gmail, `CORREO_REMITENTE` tiene que ser esa misma dirección (o dejarlo vacío si coincide con el destino).
-
-   Después, **activa el nodo** (selecciónalo y pulsa `D`, o clic derecho → *Activate*) y vuelve a publicar.
-3. **Probarlo** sin esperar a las 07:30 ni a que haya alertas: pon temporalmente un umbral que salte seguro (p. ej. `UMBRAL_RACHA_KMH=1` en el `.env` o en el compose), `docker compose up -d`, y en el editor de n8n pulsa *Execute workflow* eligiendo el disparador *Cada dia 07:30*. Después deja el umbral como estaba.
-
-La credencial (con la contraseña) se guarda solo en tu n8n; no va en `workflow_parte_nieve.json`. Al importar el flujo hay que elegirla en el nodo *Enviar correo*.
+### Enviar correos de verdad
+Pon los datos de tu servidor de correo en el `.env` y vuelve a lanzar `docker compose up -d`; `n8n-init` actualiza la credencial. Con **Gmail**:
+```
+CORREO_DESTINO=tu.direccion@gmail.com
+CORREO_REMITENTE=tu.direccion@gmail.com
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=465
+SMTP_SSL=true
+SMTP_USER=tu.direccion@gmail.com
+SMTP_PASSWORD=la contraseña de aplicación
+```
+La contraseña tiene que ser una **contraseña de aplicación** (cuenta de Google → Seguridad → Verificación en 2 pasos → Contraseñas de aplicaciones), no la normal. Solo está en tu `.env` y, cifrada, en la base de datos de n8n; no va en `workflow_parte_nieve.json`.
 
 ## Control de calidad de datos
 Antes de usar la respuesta de la API se valida: series completas, misma longitud y valores plausibles (p. ej. temperatura entre -50 y 45 °C). Si algo no cuadra, el flujo no lo usa y recurre a los datos de respaldo, indicándolo en la página.
@@ -97,10 +116,11 @@ src/preparar_correo.js  aviso por correo cuando hay alertas (nodo Code)
 tests/parte.test.js     tests (node:test)
 build_workflow.js       genera workflow_parte_nieve.json desde src/
 workflow_parte_nieve.json   flujo para importar en n8n
-docker-compose.yml      n8n en local
-.env.example            plantilla del .env (destinatario del correo)
+docker-compose.yml      n8n + Mailpit + n8n-init, todo con un comando
+docker/init.sh          credencial SMTP, importa y publica el flujo al arrancar
+.env.example            plantilla del .env (todo opcional)
 ```
-Si cambias el código de `src/`, regenera el flujo con `node build_workflow.js` y vuelve a importarlo.
+Si cambias el código de `src/`, regenera el flujo y reinicia: `node build_workflow.js && docker compose up -d` (`n8n-init` importa la versión nueva).
 
 ## Ampliaciones posibles
 - Enviar la alerta también por **Telegram**.
