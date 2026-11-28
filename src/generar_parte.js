@@ -17,7 +17,7 @@ function validar(daily) {
 }
 // El dato guardado solo sirve si es del mismo punto (por si se cambian las coordenadas).
 const lugar = `${cfg.latitud},${cfg.longitud},${cfg.altitud}`;
-const guardado = memoria.ultimo && (memoria.ultimo.lugar === undefined || memoria.ultimo.lugar === lugar) ? memoria.ultimo : null;
+const guardado = memoria.ultimo && memoria.ultimo.lugar === lugar ? memoria.ultimo : null;
 let d = validar(entrada.daily) ? entrada.daily : null;
 let origen = 'en directo';
 let actualizado = new Date().toISOString();

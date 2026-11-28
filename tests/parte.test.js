@@ -25,6 +25,9 @@ function ejecutarNodo(nombre, json, memoria = {}, { env = {}, cfg, programado = 
 const diaMadrid = (offset = 0) =>
   new Date(Date.now() + offset * 86400000).toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' });
 
+// Punto por defecto (configuracion.js): los datos de respaldo solo se usan si son de este punto
+const LUGAR_POR_DEFECTO = '42.7656,-0.3694,1800';
+
 const datos = (nieve, racha, tmin) => ({
   daily: {
     time: [diaMadrid()],
@@ -120,6 +123,7 @@ test('calidad de datos: valores nulos se rechazan', () => {
 test('dato guardado viejo: quita los dias pasados y lo marca como caducado', () => {
   const memoria = {
     ultimo: {
+      lugar: LUGAR_POR_DEFECTO,
       actualizado: new Date(Date.now() - 3 * 86400000).toISOString(),
       daily: {
         time: [diaMadrid(-2), diaMadrid(-1), diaMadrid(0)],
@@ -155,6 +159,7 @@ test('dato en directo: nunca se marca como caducado ni se filtra', () => {
 test('dato guardado sin dias vigentes: la pagina lo indica', () => {
   const memoria = {
     ultimo: {
+      lugar: LUGAR_POR_DEFECTO,
       actualizado: new Date(Date.now() - 5 * 86400000).toISOString(),
       daily: { time: [diaMadrid(-5)], temperature_2m_max: [2], temperature_2m_min: [-3], snowfall_sum: [0], wind_gusts_10m_max: [30] },
     },
@@ -335,6 +340,7 @@ test('correo: sin datos (API caida y sin respaldo) no se envia', () => {
 test('correo: con datos de respaldo caducados, el aviso lo indica', () => {
   const memoria = {
     ultimo: {
+      lugar: LUGAR_POR_DEFECTO,
       actualizado: new Date(Date.now() - 2 * 86400000).toISOString(),
       daily: { time: [diaMadrid()], temperature_2m_max: [2], temperature_2m_min: [-3], snowfall_sum: [15], wind_gusts_10m_max: [30] },
     },
@@ -387,4 +393,9 @@ test('correo de prueba: desactivado salvo que PERMITIR_PRUEBA_CORREO=true', () =
   assert.strictEqual(ejecutarNodo('preparar_correo.js', respuestaCon(14, 85, -12), {}, { env: { ...env, PERMITIR_PRUEBA_CORREO: 'false' }, prueba: true }), null);
   // La ejecucion diaria no depende de esta variable
   assert.ok(ejecutarNodo('preparar_correo.js', respuestaCon(14, 85, -12), {}, { env, programado: true }));
+});
+
+test('datos de respaldo sin coordenadas: no se usan', () => {
+  const memoria = { ultimo: { actualizado: new Date().toISOString(), daily: datos(5, 30, -3).daily } };
+  assert.throws(() => ejecutarNodo('generar_parte.js', { error: 'timeout' }, memoria), /no hay datos guardados/);
 });
