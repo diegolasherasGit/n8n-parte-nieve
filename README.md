@@ -119,6 +119,11 @@ node --test
 ```
 Se ejecutan también en **GitHub Actions** en cada push (`.github/workflows/test.yml`), que además comprueba que el workflow exportado está sincronizado con el código de `src/`.
 
+Además hay una **prueba de extremo a extremo** (`tests/e2e.sh`): con el proyecto levantado, comprueba la web, el JSON, que visitarlos no envía correos, que el webhook de prueba envía uno y llega a Mailpit, y la cuenta del editor. En GitHub Actions se ejecuta tras un `docker compose up -d` desde cero, sin `.env`; en local:
+```bash
+docker compose up -d && bash tests/e2e.sh
+```
+
 ## Estructura
 ```
 src/configuracion.js    lee la configuración de variables de entorno (nodo Code)
@@ -126,6 +131,7 @@ src/generar_parte.js    lógica de alertas (nodo Code)
 src/generar_respuesta.js  respuesta JSON y página web del parte (nodo Code)
 src/preparar_correo.js  aviso por correo cuando hay alertas (nodo Code)
 tests/parte.test.js     tests (node:test)
+tests/e2e.sh            prueba de extremo a extremo con docker compose
 build_workflow.js       genera workflow_parte_nieve.json desde src/
 workflow_parte_nieve.json   flujo para importar en n8n
 docker-compose.yml      n8n + Mailpit + n8n-init, todo con un comando

@@ -10,3 +10,13 @@ jobs:
           node-version: 22
       - run: node --test
       - run: node build_workflow.js && git diff --exit-code workflow_parte_nieve.json
+
+  # Levanta el proyecto tal cual (docker compose up -d, sin .env) y lo prueba de extremo a extremo.
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up -d
+      - run: bash tests/e2e.sh
+      - if: failure()
+        run: docker compose logs

@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Prueba de extremo a extremo contra el proyecto levantado con "docker compose up -d".
+# Uso: bash tests/e2e.sh   (lo ejecuta también GitHub Actions)
+# Comprueba que, sin configurar nada, funcionan la web, el JSON, el correo de prueba y la cuenta del editor.
+set -u
+N8N=${N8N:-http://localhost:5678}
+MAILPIT=${MAILPIT:-http://localhost:8025}
+fallos=0
+
+ok()    { echo "  OK    $1"; }
+falla() { echo "  FALLA $1"; fallos=$((fallos + 1)); }
+correos() { curl -s "$MAILPIT/api/v1/messages" | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>console.log(JSON.parse(d).total))"; }
+
+echo "Esperando a n8n ($N8N)..."
+for i in $(seq 1 60); do
+  [ "$(curl -s -o /dev/null -w '%{http_code}' "$N8N/webhook/parte-nieve")" = 200 ] && break
+  sleep 2
+done
+
+echo "Parte de nieve"
+web=$(curl -s -w '\n%{http_code} %{content_type}' --max-time 60 "$N8N/webhook/parte-nieve-web")
+[[ "$web" == *"200 text/html"* && "$web" == *"<h1>Parte de nieve"* ]] && ok "página web (200, HTML)" || falla "página web: $(tail -n1 <<<"$web")"
+json=$(curl -s -w '\n%{http_code} %{content_type}' --max-time 60 "$N8N/webhook/parte-nieve")
+[[ "$json" == *"200 application/json"* && "$json" == *'"dias"'* ]] && ok "JSON (200, con días)" || falla "JSON: $(tail -n1 <<<"$json")"
+
+echo "Correo"
+antes=$(correos)
+curl -s -o /dev/null --max-time 60 "$N8N/webhook/parte-nieve-web"
+curl -s -o /dev/null --max-time 60 "$N8N/webhook/parte-nieve"
+[ "$(correos)" = "$antes" ] && ok "visitar la web y el JSON no envía correos" || falla "se han enviado correos al visitar la web o el JSON"
+
+prueba=$(curl -s --max-time 60 "$N8N/webhook/parte-nieve-probar-correo")
+[[ "$prueba" == *'"correo": "enviado a'* ]] && ok "webhook de prueba: correo enviado" || falla "webhook de prueba: $(grep '"correo"' <<<"$prueba" | xargs)"
+for i in $(seq 1 10); do [ "$(correos)" -gt "$antes" ] && break; sleep 1; done
+nuevos=$(( $(correos) - antes ))
+asunto=$(curl -s "$MAILPIT/api/v1/messages" | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>console.log((JSON.parse(d).messages[0]||{}).Subject||''))")
+[[ "$nuevos" -eq 1 && "$asunto" == "[Prueba] Parte de nieve "* ]] && ok "Mailpit lo ha recibido: $asunto" || falla "Mailpit no ha recibido el correo ($nuevos nuevos)"
+
+echo "Editor de n8n"
+login() { curl -s -o /dev/null -w '%{http_code}' -H 'Content-Type: application/json' -d "{\"emailOrLdapLoginId\":\"demo@example.com\",\"password\":\"$1\"}" "$N8N/rest/login"; }
+[ "$(login ParteNieve-demo1)" = 200 ] && ok "entra con la cuenta de demo" || falla "no entra con la cuenta de demo"
+[ "$(login otra-cosa)" = 401 ] && ok "rechaza una contraseña incorrecta" || falla "acepta una contraseña incorrecta"
+
+echo
+if [ "$fallos" -eq 0 ]; then echo "Todo correcto"; else echo "$fallos comprobaciones fallidas"; exit 1; fi
