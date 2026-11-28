@@ -1,6 +1,19 @@
 // Nodo "Generar HTML" (Code, Run Once for All Items)
 const p = $input.first().json;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+// Si "Generar parte (web)" fallo (onError: continuar), llega { error } en vez del parte: se muestra una pagina de aviso.
+if (p.error || !Array.isArray(p.dias)) {
+  const html = `<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Parte de nieve - sin datos</title>
+<style>body{font-family:system-ui,sans-serif;background:#eef3f8;margin:0;padding:24px;color:#1b2a3a}
+.aviso{background:#fff;border-radius:12px;padding:20px;border-top:6px solid #e67e22;max-width:640px}</style></head><body>
+<div class="aviso"><h1>Parte de nieve no disponible</h1>
+<p>No se ha podido obtener la prevision y todavia no hay datos guardados. Vuelve a intentarlo en unos minutos.</p>
+<p class="sub">Detalle: ${esc(String(p.error || 'respuesta inesperada').replace(/\s*\[line \d+\]$/, ''))}</p></div>
+</body></html>`;
+  return [{ json: { html, sinDatos: true } }];
+}
 const tarjetas = p.dias.map(x => `
   <div class="card ${x.alertas.length ? 'alerta' : 'ok'}">
     <h2>${esc(x.fecha)}</h2>

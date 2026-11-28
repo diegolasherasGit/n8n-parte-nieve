@@ -13,7 +13,7 @@ const api = (id, name, pos) => ({
     options: {} },
   id, name, type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, position: pos,
   retryOnFail: true, maxTries: 3, waitBetweenTries: 2000, onError: 'continueRegularOutput' });
-const code = (id, name, jsCode, pos) => ({ parameters: { jsCode }, id, name, type: 'n8n-nodes-base.code', typeVersion: 2, position: pos });
+const code = (id, name, jsCode, pos, extra = {}) => ({ parameters: { jsCode }, id, name, type: 'n8n-nodes-base.code', typeVersion: 2, position: pos, ...extra });
 const wf = {
   name: 'Parte de nieve Formigal-Panticosa',
   nodes: [
@@ -23,9 +23,9 @@ const wf = {
     code('a4', 'Generar parte', parte, [520, 100]),
     { parameters: { httpMethod: 'GET', path: 'parte-nieve-web', responseMode: 'responseNode', options: {} }, id: 'b1', name: 'Webhook pagina web', type: 'n8n-nodes-base.webhook', typeVersion: 2, position: [0, 420] },
     api('b2', 'Open-Meteo API (web)', [260, 420]),
-    code('b3', 'Generar parte (web)', parte, [520, 420]),
+    code('b3', 'Generar parte (web)', parte, [520, 420], { onError: 'continueRegularOutput' }), // si falla, Generar HTML muestra un aviso
     code('b4', 'Generar HTML', html, [780, 420]),
-    { parameters: { respondWith: 'text', responseBody: '={{ $json.html }}', options: { responseHeaders: { entries: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }] } } }, id: 'b5', name: 'Responder pagina', type: 'n8n-nodes-base.respondToWebhook', typeVersion: 1.1, position: [1040, 420] },
+    { parameters: { respondWith: 'text', responseBody: '={{ $json.html }}', options: { responseCode: '={{ $json.sinDatos ? 503 : 200 }}', responseHeaders: { entries: [{ name: 'Content-Type', value: 'text/html; charset=utf-8' }] } } }, id: 'b5', name: 'Responder pagina', type: 'n8n-nodes-base.respondToWebhook', typeVersion: 1.1, position: [1040, 420] },
   ],
   connections: {
     'Cada dia 07:30': { main: [[{ node: 'Open-Meteo API (JSON)', type: 'main', index: 0 }]] },

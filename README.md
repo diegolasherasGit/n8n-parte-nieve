@@ -16,6 +16,7 @@ Proyecto de **automatización con n8n + API REST + Docker**: genera cada día un
 4. **Siempre devuelve datos**: cada vez que la API responde bien, el flujo guarda esa previsión como **datos de respaldo**. Si la API falla (tras 3 reintentos), muestra los datos de respaldo e indica de cuándo son.
    - Solo se muestran los días de hoy en adelante: los **días ya pasados se quitan**.
    - Si los datos de respaldo tienen **más de 24 h**, la página avisa de que pueden no estar actualizados (en el JSON, `"caducado": true`).
+   - Si todavía no hay datos de respaldo, la página web responde con **HTTP 503** y un aviso de "parte no disponible", en lugar de un error de n8n.
 5. Dos salidas:
    - `GET /webhook/parte-nieve` → **JSON** (para integrarlo con otros sistemas).
    - `GET /webhook/parte-nieve-web` → **página web** con el parte (la de la imagen).

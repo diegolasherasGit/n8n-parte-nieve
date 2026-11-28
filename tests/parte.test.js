@@ -153,3 +153,29 @@ test('dato guardado sin dias vigentes: la pagina lo indica', () => {
   const h = ejecutarNodo('generar_html.js', r).html;
   assert.ok(h.includes('No hay prevision vigente'));
 });
+
+test('sin datos (error del nodo anterior): pagina de aviso en vez de error 500', () => {
+  const h = ejecutarNodo('generar_html.js', { error: 'Open-Meteo no responde y todavia no hay datos guardados' });
+  assert.strictEqual(h.sinDatos, true);
+  assert.ok(h.html.includes('Parte de nieve no disponible'));
+  assert.ok(h.html.includes('no hay datos guardados'));
+});
+
+test('el HTML escapa el contenido', () => {
+  const h = ejecutarNodo('generar_html.js', { error: '<script>alert(1)</script>' }).html;
+  assert.ok(!h.includes('<script>'));
+  assert.ok(h.includes('&lt;script&gt;'));
+});
+
+test('workflow: la rama web no rompe si falla el parte', () => {
+  const wf = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'workflow_parte_nieve.json'), 'utf8'));
+  const nodo = n => wf.nodes.find(x => x.name === n);
+  assert.strictEqual(nodo('Generar parte (web)').onError, 'continueRegularOutput');
+  assert.match(nodo('Responder pagina').parameters.options.responseCode, /sinDatos \? 503 : 200/);
+});
+
+test('el aviso no muestra la referencia de linea que anade n8n', () => {
+  const h = ejecutarNodo('generar_html.js', { error: 'Open-Meteo no responde y todavia no hay datos guardados [line 26]' }).html;
+  assert.ok(h.includes('no hay datos guardados</p>'));
+  assert.ok(!h.includes('[line'));
+});
