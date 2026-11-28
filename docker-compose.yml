@@ -1,6 +1,7 @@
 services:
   n8n:
-    image: docker.n8n.io/n8nio/n8n:latest
+    # Version fija para que el entorno sea reproducible. Para actualizar, cambiala aqui a proposito.
+    image: docker.n8n.io/n8nio/n8n:2.49.7
     container_name: n8n
     restart: unless-stopped
     ports:

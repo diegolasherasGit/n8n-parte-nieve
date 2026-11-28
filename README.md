@@ -53,6 +53,8 @@ Se cambia en `docker-compose.yml` (luego `docker compose up -d` para aplicarla).
 
 El nodo *Configuracion* las lee con `$env`, por eso el compose incluye `N8N_BLOCK_ENV_ACCESS_IN_NODE=false`. Si falta una variable se usa el valor por defecto; si tiene un valor que no es un número, el flujo falla con un mensaje que lo indica. Si cambias las coordenadas, los datos de respaldo del punto anterior no se usan.
 
+La versión de n8n está fijada en `docker-compose.yml` (`2.49.7`); para actualizar, cámbiala ahí.
+
 ## Control de calidad de datos
 Antes de usar la respuesta de la API se valida: series completas, misma longitud y valores plausibles (p. ej. temperatura entre -50 y 45 °C). Si algo no cuadra, el flujo no lo usa y recurre a los datos de respaldo, indicándolo en la página.
 
