@@ -53,6 +53,14 @@ Qué hace `docker compose up -d` (`docker-compose.yml`):
 
 Para pararlo: `docker compose down` (con `-v` borra también los datos de n8n).
 
+## Decisiones técnicas
+- **El código de los nodos vive en `src/`, no solo dentro de n8n.** Así se versiona como código normal, los cambios se ven en los diffs y la lógica se prueba con `node --test` sin levantar n8n. `build_workflow.js` genera el flujo a partir de `src/`, y el CI falla si el JSON exportado no coincide con el código.
+- **Una sola cadena para todos los disparadores.** La ejecución diaria y los webhooks comparten la llamada a la API y la lógica de alertas; solo cambia la salida (*Responder* o *Preparar correo*). No hay dos copias de la lógica que puedan desincronizarse.
+- **Ante un fallo, responder con lo que se sabe.** Reintentos, validación de los datos de la API, datos de respaldo que avisan cuando tienen más de 24 h y un 503 explícito cuando no hay nada. La respuesta siempre indica de dónde salen los datos.
+- **Configuración por variables de entorno, con valores por defecto.** El mismo flujo sirve para otra estación u otros umbrales sin tocarlo, y no hay que configurar nada para probarlo.
+- **Arranque reproducible y sin pasos manuales.** Versión de n8n fijada, flujo con id fijo que `n8n-init` importa y publica en cada arranque (sin duplicarlo) y Mailpit para probar el correo sin cuentas reales. La prueba de extremo a extremo lo comprueba en cada push.
+- **Los secretos, fuera del repositorio y del flujo.** La contraseña del correo solo está en el `.env` (ignorado por git) y en `n8n-init`, que crea la credencial cifrada; el servicio `n8n` no la recibe. El webhook que envía correos sin contraseña viene desactivado por defecto en el código.
+
 ## Configuración
 Todo tiene un valor por defecto. Para cambiar algo, copia `.env.example` como `.env`, cambia lo que quieras y vuelve a lanzar `docker compose up -d`. El `.env` no se sube a git.
 
