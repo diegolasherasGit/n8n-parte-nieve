@@ -2,6 +2,16 @@
 // Prepara las dos respuestas: el parte en JSON y la página web. "Responder" elige cuál enviar según el webhook.
 const p = $input.first().json;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const ZONA = 'Europe/Madrid';
+const fechaHora = iso => {
+  const t = new Date(iso);
+  return isNaN(t) ? String(iso) : t.toLocaleString('es-ES', { timeZone: ZONA, day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
+};
+// Las fechas del parte son días (AAAA-MM-DD): se leen a mediodía UTC para que la zona horaria no cambie el día.
+const dia = f => {
+  const t = new Date(`${f}T12:00:00Z`);
+  return isNaN(t) ? String(f) : t.toLocaleDateString('es-ES', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'short' });
+};
 
 // Si "Generar parte" falló (onError: continuar), llega { error } en vez del parte: aviso y código 503.
 if (p.error || !Array.isArray(p.dias)) {
@@ -12,7 +22,7 @@ if (p.error || !Array.isArray(p.dias)) {
 <style>body{font-family:system-ui,sans-serif;background:#eef3f8;margin:0;padding:24px;color:#1b2a3a}
 .aviso{background:#fff;border-radius:12px;padding:20px;border-top:6px solid #e67e22;max-width:640px}</style></head><body>
 <div class="aviso"><h1>Parte de nieve no disponible</h1>
-<p>No se ha podido obtener la prevision y todavia no hay datos guardados. Vuelve a intentarlo en unos minutos.</p>
+<p>No se ha podido obtener la previsión y todavía no hay datos guardados. Vuelve a intentarlo en unos minutos.</p>
 <p class="sub">Detalle: ${esc(detalle)}</p></div>
 </body></html>`;
   return [{ json: { html, parte: { error: detalle }, sinDatos: true } }];
@@ -20,7 +30,7 @@ if (p.error || !Array.isArray(p.dias)) {
 
 const tarjetas = p.dias.map(x => `
   <div class="card ${x.alertas.length ? 'alerta' : 'ok'}">
-    <h2>${esc(x.fecha)}</h2>
+    <h2>${esc(dia(x.fecha))}</h2>
     <p class="temp">${esc(x.tmin)}&deg; / ${esc(x.tmax)}&deg;C</p>
     <p>Nieve: <b>${esc(x.nieve_cm)} cm</b></p>
     <p>Rachas: <b>${esc(x.racha_kmh)} km/h</b></p>
@@ -36,16 +46,16 @@ h1{margin:0 0 4px} .sub{color:#5b6b7c;margin:0 0 20px}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}
 .card{background:#fff;border-radius:12px;padding:16px;box-shadow:0 2px 8px rgba(0,0,0,.08);border-top:6px solid #27ae60}
 .card.alerta{border-top-color:#c0392b}
-.card h2{margin:0 0 8px;font-size:1rem;color:#5b6b7c}
+.card h2{margin:0 0 8px;font-size:1rem;color:#5b6b7c;text-transform:capitalize}
 .temp{font-size:1.6rem;font-weight:700;margin:4px 0 10px}
 .card p{margin:4px 0} .card ul{margin:8px 0 0;padding-left:18px;color:#c0392b;font-weight:600}
 .sin{color:#27ae60}
 .caducado{background:#fdebd0;border-left:6px solid #e67e22;padding:10px 14px;border-radius:8px;margin-bottom:20px}
 </style></head><body>
 <h1>Parte de nieve - ${esc(p.estacion)}</h1>
-<p class="sub">Datos: Open-Meteo &middot; ${esc(p.origen)} &middot; actualizado ${esc(p.actualizado)}</p>
+<p class="sub">Datos: Open-Meteo &middot; ${esc(p.origen)} &middot; actualizado el ${esc(fechaHora(p.actualizado))}</p>
 <div class="estado">${p.hayAlertas ? 'HAY ALERTAS' : 'SIN ALERTAS'}</div>
-${p.caducado ? '<div class="caducado"><b>Atencion:</b> estos datos tienen mas de 24 horas y pueden no estar actualizados.</div>' : ''}
-<div class="grid">${tarjetas || '<p>No hay prevision vigente para hoy ni los proximos dias.</p>'}</div>
+${p.caducado ? '<div class="caducado"><b>Atención:</b> estos datos tienen más de 24 horas y pueden no estar actualizados.</div>' : ''}
+<div class="grid">${tarjetas || '<p>No hay previsión vigente para hoy ni los próximos días.</p>'}</div>
 </body></html>`;
 return [{ json: { html, parte: p, sinDatos: false } }];

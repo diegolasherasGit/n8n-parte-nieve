@@ -49,7 +49,7 @@ test('viento fuerte (>= 70 km/h)', () => {
 
 test('frio intenso (<= -10 C)', () => {
   const r = ejecutarNodo('generar_parte.js', datos(0, 30, -10));
-  assert.ok(r.dias[0].alertas.some(a => a.startsWith('FRIO')));
+  assert.ok(r.dias[0].alertas.some(a => a.startsWith('FRÍO')));
 });
 
 test('limites: 9 cm, 69 km/h y -9 C no disparan alerta', () => {
@@ -80,7 +80,7 @@ test('si la API falla, usa el ultimo dato guardado', () => {
   const memoria = {};
   ejecutarNodo('generar_parte.js', datos(14, 85, -12), memoria);
   const r = ejecutarNodo('generar_parte.js', { error: 'timeout' }, memoria);
-  assert.ok(r.origen.startsWith('ultimo dato conocido'));
+  assert.ok(r.origen.startsWith('último dato conocido'));
   assert.strictEqual(r.hayAlertas, true);
 });
 
@@ -92,7 +92,7 @@ test('calidad de datos: valores imposibles se rechazan y se usa el ultimo dato v
   const memoria = {};
   ejecutarNodo('generar_parte.js', datos(5, 30, -3), memoria);
   const r = ejecutarNodo('generar_parte.js', datos(5, 30, -99), memoria); // -99 C no es plausible
-  assert.ok(r.origen.includes('no validos'));
+  assert.ok(r.origen.includes('no válidos'));
   assert.strictEqual(r.dias[0].tmin, -3);
 });
 
@@ -102,14 +102,14 @@ test('calidad de datos: series de distinta longitud se rechazan', () => {
   const malos = datos(5, 30, -3);
   malos.daily.snowfall_sum = [];
   const r = ejecutarNodo('generar_parte.js', malos, memoria);
-  assert.ok(r.origen.includes('no validos'));
+  assert.ok(r.origen.includes('no válidos'));
 });
 
 test('calidad de datos: valores nulos se rechazan', () => {
   const memoria = {};
   ejecutarNodo('generar_parte.js', datos(5, 30, -3), memoria);
   const r = ejecutarNodo('generar_parte.js', datos(null, 30, -3), memoria);
-  assert.ok(r.origen.includes('no validos'));
+  assert.ok(r.origen.includes('no válidos'));
 });
 
 test('dato guardado viejo: quita los dias pasados y lo marca como caducado', () => {
@@ -130,7 +130,7 @@ test('dato guardado viejo: quita los dias pasados y lo marca como caducado', () 
   assert.deepStrictEqual(r.dias.map(x => x.fecha), [diaMadrid(0)]);
   assert.strictEqual(r.hayAlertas, false); // la nevada de hace 2 dias ya no cuenta
   const h = ejecutarNodo('generar_respuesta.js', r).html;
-  assert.ok(h.includes('mas de 24 horas'));
+  assert.ok(h.includes('más de 24 horas'));
 });
 
 test('dato guardado reciente: no se marca como caducado', () => {
@@ -157,7 +157,7 @@ test('dato guardado sin dias vigentes: la pagina lo indica', () => {
   const r = ejecutarNodo('generar_parte.js', { error: 'timeout' }, memoria);
   assert.deepStrictEqual(r.dias, []);
   const h = ejecutarNodo('generar_respuesta.js', r).html;
-  assert.ok(h.includes('No hay prevision vigente'));
+  assert.ok(h.includes('No hay previsión vigente'));
 });
 
 test('sin datos (error del nodo anterior): pagina de aviso en vez de error 500', () => {
@@ -246,15 +246,25 @@ test('el dato guardado de otras coordenadas no se usa', () => {
   assert.throws(() => ejecutarNodo('generar_parte.js', { error: 'timeout' }, memoria, { env: { LATITUD: '42.55' } }), /no hay datos guardados/);
 });
 
-test('respuesta: incluye el parte para el JSON y la pagina web', () => {
-  const parte = ejecutarNodo('generar_parte.js', datos(0, 30, -3));
+test('respuesta: incluye el parte para el JSON y la pagina con fechas legibles', () => {
+  const parte = ejecutarNodo('generar_parte.js', {
+    daily: { time: ['2026-11-28'], temperature_2m_max: [2], temperature_2m_min: [-3], snowfall_sum: [0], wind_gusts_10m_max: [30] },
+  });
   const r = ejecutarNodo('generar_respuesta.js', parte);
   assert.strictEqual(r.sinDatos, false);
   assert.deepStrictEqual(r.parte, parte);
-  assert.ok(r.html.includes('<!doctype html>'));
+  assert.ok(r.html.includes('sábado, 28 nov'));
+  assert.ok(!r.html.includes(parte.actualizado)); // la hora ya no sale en formato ISO
+});
+
+test('respuesta: la hora de actualizacion se muestra en hora de Madrid', () => {
+  const r = ejecutarNodo('generar_respuesta.js', {
+    estacion: 'X', origen: 'en directo', actualizado: '2026-11-28T18:17:35.041Z', caducado: false, hayAlertas: false, dias: [],
+  });
+  assert.ok(r.html.includes('28 de noviembre a las 19:17'), r.html.match(/actualizado el [^<]*/)[0]);
 });
 
 test('respuesta: sin datos, el JSON lleva el error sin la referencia de linea', () => {
-  const r = ejecutarNodo('generar_respuesta.js', { error: 'Open-Meteo no responde y todavia no hay datos guardados [line 30]' });
-  assert.deepStrictEqual(r.parte, { error: 'Open-Meteo no responde y todavia no hay datos guardados' });
+  const r = ejecutarNodo('generar_respuesta.js', { error: 'Open-Meteo no responde y todavía no hay datos guardados [line 30]' });
+  assert.deepStrictEqual(r.parte, { error: 'Open-Meteo no responde y todavía no hay datos guardados' });
 });

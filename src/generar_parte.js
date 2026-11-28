@@ -1,5 +1,5 @@
 // Nodo "Generar parte" (Code, Run Once for All Items)
-// Siempre devuelve datos: en directo si la API responde; si falla, el ultimo dato real guardado.
+// Siempre devuelve datos: en directo si la API responde; si falla, el último dato real guardado.
 const cfg = $('Configuracion').first().json;
 const u = cfg.umbrales;
 const memoria = $getWorkflowStaticData('global');
@@ -26,11 +26,11 @@ if (d) {
 } else if (guardado) {
   d = guardado.daily;
   actualizado = guardado.actualizado;
-  origen = entrada.daily ? 'ultimo dato conocido (la API devolvio datos no validos)' : 'ultimo dato conocido (la API no respondio)';
+  origen = entrada.daily ? 'último dato conocido (la API devolvió datos no válidos)' : 'último dato conocido (la API no respondió)';
 } else {
-  throw new Error('Open-Meteo no responde y todavia no hay datos guardados');
+  throw new Error('Open-Meteo no responde y todavía no hay datos guardados');
 }
-// El dato guardado puede ser viejo: se quitan los dias ya pasados y se marca como caducado si tiene mas de 24 h.
+// El dato guardado puede ser viejo: se quitan los días ya pasados y se marca como caducado si tiene más de 24 h.
 const MAX_EDAD_MS = 24 * 60 * 60 * 1000;
 const hoy = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' }); // AAAA-MM-DD
 const caducado = Date.now() - Date.parse(actualizado) > MAX_EDAD_MS;
@@ -42,7 +42,7 @@ const dias = indices.map(i => {
   const alertas = [];
   if (nieve >= u.nieve_cm) alertas.push(`NEVADA FUERTE (>= ${u.nieve_cm} cm)`);
   if (racha >= u.racha_kmh) alertas.push(`VIENTO FUERTE: posible cierre de remontes (rachas >= ${u.racha_kmh} km/h)`);
-  if (d.temperature_2m_min[i] <= u.frio_c) alertas.push(`FRIO INTENSO (<= ${u.frio_c} C)`);
+  if (d.temperature_2m_min[i] <= u.frio_c) alertas.push(`FRÍO INTENSO (<= ${u.frio_c} °C)`);
   return {
     fecha,
     tmin: d.temperature_2m_min[i],
@@ -54,7 +54,7 @@ const dias = indices.map(i => {
 });
 const hayAlertas = dias.some(x => x.alertas.length > 0);
 const resumen = dias.map(x =>
-  `${x.fecha}: ${x.tmin}/${x.tmax} C, nieve ${x.nieve_cm} cm, rachas ${x.racha_kmh} km/h` +
+  `${x.fecha}: ${x.tmin}/${x.tmax} °C, nieve ${x.nieve_cm} cm, rachas ${x.racha_kmh} km/h` +
   (x.alertas.length ? ` -> ${x.alertas.join('; ')}` : '')
 ).join('\n');
 return [{ json: { estacion: cfg.estacion, origen, actualizado, caducado, hayAlertas, resumen, dias } }];
