@@ -130,6 +130,7 @@ Ollama sirve para probarlo todo gratis, pero el modelo por defecto (`qwen2.5:3b`
 Cómo está hecho:
 - **Preparar IA** (`src/preparar_ia.js`) envía al modelo solo los datos ya calculados, con las alertas que ha decidido el sistema, y pide una **salida estructurada**: el mismo esquema JSON para los dos proveedores (`output_config.format` en Claude, `format` en Ollama). Si los datos no han cambiado, reutiliza el texto guardado, sin coste ni espera.
 - **La página no espera a la IA.** *Generar respuesta* y *Responder* van antes. Si hay un resumen guardado para la situación actual, sale; si no, sale el parte con la nota "el resumen se está redactando". Después de responder, la IA lo redacta y se guarda para la siguiente visita. La ejecución de las 07:30 lo deja listo cada mañana, y el correo sale después de la IA, así que lo incluye.
+- **Situación, no cifras exactas.** El modelo recibe los grados y la nieve redondeados a enteros y las rachas de 5 en 5 km/h. Así, que Open-Meteo actualice 41,5 a 41,6 km/h no genera un resumen nuevo: menos coste y menos espera. Las alertas se calculan con los valores exactos, y las cifras exactas están en las tarjetas.
 - **Claude API** y **Ollama local** son nodos HTTP. La clave de Anthropic solo la tiene la credencial de n8n: los nodos de código solo saben si hay clave (`ANTHROPIC_CONFIGURADA`).
 - **Validar IA** (`src/validar_ia.js`) no se fía de la respuesta, venga del modelo que venga. Comprueba:
   - el formato y las longitudes;

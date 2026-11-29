@@ -68,12 +68,15 @@ if (errores.length) return noDisponible(`la respuesta no cumple el formato (${er
 if (parte.hayAlertas && out.nivel === 'tranquilo') return noDisponible('el texto dice "tranquilo" pero hay alertas');
 if (!parte.hayAlertas && out.nivel !== 'tranquilo') return noDisponible('el texto avisa de un peligro, pero no hay alertas');
 
-// Ninguna cifra inventada: cada número del texto tiene que salir de los datos (valores, umbrales o días).
+// Ninguna cifra inventada: cada número del texto tiene que salir de los datos: los exactos del parte,
+// los redondeados que vio el modelo, los umbrales o el día del mes.
 const permitidos = [];
-for (const d of parte.dias) {
-  for (const v of [d.tmin, d.tmax, d.nieve_cm, d.racha_kmh]) permitidos.push(v, Math.abs(v), Math.round(v), Math.abs(Math.round(v)));
-  permitidos.push(Number(d.fecha.slice(8, 10)));
-}
+const valores = [
+  ...parte.dias.flatMap(d => [d.tmin, d.tmax, d.nieve_cm, d.racha_kmh]),
+  ...prep.datos.dias.flatMap(d => [d.temperatura_min_c, d.temperatura_max_c, d.nieve_cm, d.rachas_kmh]),
+];
+for (const v of valores) permitidos.push(v, Math.abs(v), Math.round(v), Math.abs(Math.round(v)));
+for (const d of parte.dias) permitidos.push(Number(d.fecha.slice(8, 10)));
 for (const v of Object.values(prep.datos.umbrales)) permitidos.push(v, Math.abs(v));
 const todoElTexto = [out.titular, out.resumen, ...out.recomendaciones].join(' ');
 const inventados = (todoElTexto.match(/\d+(?:[.,]\d+)?/g) || [])

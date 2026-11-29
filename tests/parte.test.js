@@ -690,6 +690,24 @@ test('IA guardada: la siguiente visita la muestra sin llamar', () => {
   assert.ok(r.html.includes(TRANQUILO.titular));
 });
 
+test('situacion redondeada: pequenos cambios no piden un resumen nuevo, los importantes si', () => {
+  const memoria = {};
+  const sinCifras = { ...TRANQUILO, titular: 'Días tranquilos', resumen: 'Sin nieve nueva y sin alertas.' };
+  assert.strictEqual(validarIa(prepararIa(parteFijo(0, 41.5, -3.2), memoria), respuestaApi(sinCifras), memoria).ia.disponible, true);
+  assert.strictEqual(prepararIa(parteFijo(0, 41.6, -3.3), memoria).llamar, false); // misma situacion
+  assert.strictEqual(prepararIa(parteFijo(0, 41.6, -3.3), memoria).ia.guardado, true);
+  assert.strictEqual(prepararIa(parteFijo(0, 48, -3.2), memoria).llamar, true);     // rachas: 40 -> 50
+  assert.strictEqual(prepararIa(parteFijo(3, 41.5, -3.2), memoria).llamar, true);   // nieve: 0 -> 3 cm
+  const datos = prepararIa(parteFijo(0.4, 41.5, -3.6)).datos.dias[0];
+  assert.deepStrictEqual([datos.temperatura_min_c, datos.nieve_cm, datos.rachas_kmh], [-4, 0, 40]);
+  assert.ok(!Object.is(prepararIa(parteFijo(0, 30, -0.2)).datos.dias[0].temperatura_min_c, -0), 'sin -0');
+});
+
+test('situacion redondeada: el modelo puede usar las cifras redondeadas que recibio', () => {
+  const r = validarIa(prepararIa(parteFijo(0, 41.5, -3.6)), respuestaApi({ ...TRANQUILO, resumen: 'Rachas de unos 40 km/h y mínimas de -4 grados.' }));
+  assert.strictEqual(r.ia.disponible, true, r.ia.motivo);
+});
+
 test('webhook de prueba: se responde antes de enviar, diciendo si se enviara', () => {
   const resp = env => ejecutarNodo('generar_respuesta.js', prepararIa(parteFijo(0, 30, -3), {}, env), {}, { env }).correoPrueba;
   assert.strictEqual(resp(ENV_CORREO), 'enviándose a operaciones@example.com (llega en unos segundos; más si se está redactando el resumen con IA)');

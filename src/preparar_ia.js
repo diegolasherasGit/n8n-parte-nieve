@@ -19,7 +19,11 @@ if (!cfg.ia.activa) return salida({ disponible: false, motivo: 'no hay clave de 
 const proveedor = cfg.ia.proveedor;
 if (parte.dias.length === 0) return salida({ disponible: false, motivo: 'no hay días de previsión que resumir' });
 
-// Los datos que ve el modelo.
+// Los datos que ve el modelo: la "situación", redondeada (grados y cm enteros, rachas de 5 en 5 km/h).
+// Así, que Open-Meteo pase de 41,5 a 41,6 km/h no genera un resumen nuevo (ni coste ni espera).
+// Las alertas se calculan con los valores exactos y van tal cual; las cifras exactas están en las tarjetas.
+const entero = v => Math.round(v) || 0; // "|| 0" evita el -0
+const de5 = v => Math.round(v / 5) * 5;
 const DIAS_SEMANA = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const datos = {
   estacion: parte.estacion,
@@ -28,10 +32,10 @@ const datos = {
   dias: parte.dias.map(d => ({
     fecha: d.fecha,
     dia_semana: DIAS_SEMANA[new Date(`${d.fecha}T12:00:00Z`).getUTCDay()],
-    temperatura_min_c: d.tmin,
-    temperatura_max_c: d.tmax,
-    nieve_cm: d.nieve_cm,
-    rachas_kmh: d.racha_kmh,
+    temperatura_min_c: entero(d.tmin),
+    temperatura_max_c: entero(d.tmax),
+    nieve_cm: entero(d.nieve_cm),
+    rachas_kmh: de5(d.racha_kmh),
     alertas: d.alertas,
   })),
 };
@@ -59,7 +63,7 @@ const ESQUEMA = {
   },
 };
 
-// Si no cambian los datos, el modelo ni las instrucciones, se reutiliza el texto guardado.
+// Si no cambian la situación, el modelo ni las instrucciones, se reutiliza el texto guardado.
 const clave = JSON.stringify({ proveedor, modelo: cfg.ia.modelo, sistema: SISTEMA, esquema: ESQUEMA, datos });
 if (memoria.ia && memoria.ia.clave === clave) {
   return salida({ ...memoria.ia.resultado, guardado: true });
