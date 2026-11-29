@@ -1,0 +1,72 @@
+# Cómo funciona
+1. Se dispara **cada día a las 07:30** (Schedule Trigger) o **bajo demanda** por webhook.
+2. Consulta la **API pública Open-Meteo** (sin clave): temperaturas, nieve y rachas de viento a 3 días.
+3. Un nodo **Code (JavaScript)** genera el parte con **alertas** (umbrales [configurables](configuracion.md)):
+   - Nevada fuerte: >= 10 cm
+   - Viento fuerte (posible cierre de remontes): rachas >= 70 km/h
+   - Frío intenso: <= -10 °C
+4. **Resumen redactado con IA (opcional):** Claude (API de Anthropic) o un modelo local y gratuito (Ollama) redacta el parte en lenguaje natural con **salida estructurada**, y el código lo **valida** antes de publicarlo. Sin IA, o si algo falla, el parte sale igual, sin el resumen ([detalles](ia.md)).
+5. **Siempre devuelve datos**: cada vez que la API del tiempo responde bien, el flujo guarda esa previsión como **datos de respaldo**. Si Open-Meteo falla (3 intentos, de 10 s como mucho cada uno), muestra los datos de respaldo e indica de cuándo son.
+   - Solo se muestran los días de hoy en adelante: los **días ya pasados se quitan**.
+   - Si los datos de respaldo tienen **más de 24 h**, la página avisa de que pueden no estar actualizados (en el JSON, `"caducado": true`).
+   - Si todavía no hay datos de respaldo, responde con **HTTP 503**: la página web muestra un aviso de "parte no disponible" y el JSON devuelve `{ "error": "..." }`, en lugar de un error de n8n.
+6. Cuatro salidas:
+   - `GET /webhook/parte-nieve` → **JSON** (para integrarlo con otros sistemas).
+   - `GET /webhook/parte-nieve-web` → **página web** con el parte (la de la captura del README).
+   - **Aviso por correo** en la ejecución de las 07:30, solo si hay alertas.
+   - `GET /webhook/parte-nieve-probar-correo` → envía el correo **al momento** (aunque no haya alertas, marcado como `[Prueba]`), para poder verlo sin esperar.
+
+```
+Cada dia 07:30 · Webhook JSON · Webhook web · Webhook probar correo
+ └─► Configuracion ─► Open-Meteo API ─► Generar parte ─► Preparar IA ─► Generar respuesta
+       ├─► Responder                                   (1.º la página contesta ya)
+       └─► ¿Llamar a la IA? ─► Claude API / Ollama local ─► Validar IA ─► Preparar correo ─► Enviar correo
+                                                                         (2.º la IA, y el correo con el resumen)
+```
+Todos los disparadores comparten la misma cadena. La página **no espera a la IA**: *Responder* va antes y la IA trabaja después ([detalles](ia.md)). *Preparar correo* solo deja pasar la ejecución de las 07:30 con alertas o el webhook de prueba: visitar la web o el JSON nunca envía correos. *Responder* envía JSON o HTML según el webhook que se llamó; en la ejecución de las 07:30 no hay nadie esperando y no hace nada (sirve para refrescar los datos de respaldo).
+
+## Qué arranca `docker compose up -d`
+- **mailpit**: servidor de correo de pruebas. Recibe los correos del flujo y los muestra en http://localhost:8025, sin entregarlos a nadie.
+- **n8n-init**: se ejecuta antes de n8n en cada arranque (`docker/init.sh`). Crea las credenciales (SMTP y Anthropic), importa `workflow_parte_nieve.json` y lo publica. El flujo tiene un id fijo, así que en cada arranque se actualiza en lugar de duplicarse.
+- **n8n**: arranca con la cuenta del editor ya creada (`N8N_INSTANCE_OWNER_*`) y el flujo publicado.
+- **ollama** y **ollama-modelo** (solo con el perfil `ia-local`): el modelo de IA local y la descarga del modelo la primera vez.
+
+## Control de calidad de datos
+Antes de usar la respuesta de la API se valida: series completas, misma longitud y valores plausibles (p. ej. temperatura entre -50 y 45 °C). Si algo no cuadra, el flujo no lo usa y recurre a los datos de respaldo, indicándolo en la página.
+
+## Nota sobre los datos de respaldo
+Se guardan en el *static data* del flujo, que n8n solo conserva en las ejecuciones del flujo **publicado** (webhooks de producción y ejecución diaria), no en las de prueba manual (*Execute workflow*).
+
+## Decisiones técnicas
+- **El código de los nodos vive en `src/`, no solo dentro de n8n.** Así se versiona como código normal, los cambios se ven en los diffs y la lógica se prueba con `node --test` sin levantar n8n. `build_workflow.js` genera el flujo a partir de `src/`, y el CI falla si el JSON exportado no coincide con el código.
+- **Una sola cadena para todos los disparadores.** La ejecución diaria y los webhooks comparten la llamada a la API y la lógica de alertas; solo cambia la salida (*Responder* o *Preparar correo*). No hay dos copias de la lógica que puedan desincronizarse.
+- **Ante un fallo, responder con lo que se sabe.** Reintentos con tiempo límite (si la API se cuelga, se responde en unos 35 s y no en 15 min), validación de los datos de la API, datos de respaldo que avisan cuando tienen más de 24 h y un 503 explícito cuando no hay nada. La respuesta siempre indica de dónde salen los datos.
+- **Configuración por variables de entorno, con valores por defecto.** El mismo flujo sirve para otra estación u otros umbrales sin tocarlo, y no hay que configurar nada para probarlo.
+- **Arranque reproducible y sin pasos manuales.** Versión de n8n fijada, flujo con id fijo que `n8n-init` importa y publica en cada arranque (sin duplicarlo) y Mailpit para probar el correo sin cuentas reales. La prueba de extremo a extremo lo comprueba en cada push.
+- **La IA redacta, el sistema decide, y la página no la espera.** Las alertas y las cifras las calcula el código; el modelo solo las explica, y lo hace después de responder. Su respuesta tiene un formato fijo (salida estructurada) y se valida en código (formato, coherencia con las alertas y que no invente cifras) antes de publicarla. Si no pasa, el parte sale igual sin el resumen.
+- **Los secretos, fuera del repositorio y del flujo.** La contraseña del correo y la clave de la API de Anthropic solo están en el `.env` (ignorado por git) y en `n8n-init`, que crea las credenciales cifradas; el servicio `n8n` no las recibe. El webhook que envía correos sin contraseña viene desactivado por defecto en el código.
+
+## Estructura
+```
+src/configuracion.js    lee la configuración de variables de entorno (nodo Code)
+src/generar_parte.js    lógica de alertas (nodo Code)
+src/generar_respuesta.js  respuesta JSON y página web del parte (nodo Code)
+src/preparar_correo.js  aviso por correo cuando hay alertas (nodo Code)
+src/preparar_ia.js      petición a la IA (Claude u Ollama) con salida estructurada y caché (nodo Code)
+src/validar_ia.js       validación de la respuesta de la IA (nodo Code)
+tests/parte.test.js     tests (node:test)
+tests/e2e.sh            prueba de extremo a extremo con docker compose
+build_workflow.js       genera workflow_parte_nieve.json desde src/
+workflow_parte_nieve.json   flujo para importar en n8n
+docker-compose.yml      n8n + Mailpit + n8n-init, todo con un comando (+ Ollama, opcional)
+docker/init.sh          credenciales (SMTP y Anthropic), importa y publica el flujo al arrancar
+.env.example            plantilla del .env (todo opcional)
+docs/                   esta documentación
+```
+Si cambias el código de `src/`, regenera el flujo y reinicia: `node build_workflow.js && docker compose up -d` (`n8n-init` importa la versión nueva).
+
+## Ampliaciones posibles
+- Enviar la alerta también por **Telegram**.
+- Guardar el histórico en **PostgreSQL/MySQL**.
+
+[← Volver al README](../README.md)
