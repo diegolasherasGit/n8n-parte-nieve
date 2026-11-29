@@ -1,6 +1,7 @@
 #!/bin/sh
 # Servicio "n8n-init" de docker-compose: deja n8n listo antes de arrancarlo, sin pasos manuales.
-#   1. Crea/actualiza la credencial SMTP a partir de las variables SMTP_* (por defecto, Mailpit).
+#   1. Crea/actualiza las credenciales: SMTP (variables SMTP_*, por defecto Mailpit) y Anthropic
+#      (ANTHROPIC_API_KEY; sin clave se crea igualmente y el flujo no llama a la API).
 #   2. Importa el flujo (siempre con el mismo id, asi que se actualiza en vez de duplicarse).
 #   3. Lo publica, para que funcionen los webhooks y la ejecucion diaria.
 # Se ejecuta en cada "docker compose up": si cambias el flujo o el .env, basta con volver a lanzarlo.
@@ -18,6 +19,9 @@ const cred = [{
     host: e.SMTP_HOST, port: Number(e.SMTP_PORT), secure: e.SMTP_SSL === 'true',
     user: e.SMTP_USER || '', password: e.SMTP_PASSWORD || '',
   },
+}, {
+  id: 'AnthropicParte01', name: 'Anthropic parte de nieve', type: 'anthropicApi',
+  data: { apiKey: e.ANTHROPIC_API_KEY || 'sin-clave', url: 'https://api.anthropic.com' },
 }];
 require('fs').writeFileSync('/tmp/credencial.json', JSON.stringify(cred));
 "
@@ -32,7 +36,7 @@ reintentar() {
   return 1
 }
 
-echo "==> Credencial SMTP (${SMTP_HOST}:${SMTP_PORT})"
+echo "==> Credenciales: SMTP (${SMTP_HOST}:${SMTP_PORT}), Anthropic ($([ -n "${ANTHROPIC_API_KEY:-}" ] && echo 'con clave' || echo 'sin clave'))"
 reintentar n8n import:credentials --input=/tmp/credencial.json
 rm -f /tmp/credencial.json
 

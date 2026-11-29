@@ -40,5 +40,11 @@ return [{
       // El webhook "probar correo" no pide contraseña: solo funciona si se activa a propósito.
       permitirPrueba: env.PERMITIR_PRUEBA_CORREO === 'true',
     },
+    // Resumen redactado con IA. IA_ACTIVA solo dice si hay clave; la clave la tiene únicamente
+    // la credencial de n8n (la crea n8n-init), nunca este nodo.
+    ia: {
+      activa: env.IA_ACTIVA === 'true',
+      modelo: env.IA_MODELO || 'claude-opus-5-5',
+    },
   },
 }];

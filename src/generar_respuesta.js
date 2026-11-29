@@ -1,5 +1,6 @@
 // Nodo "Generar respuesta" (Code, Run Once for All Items)
 // Prepara las dos respuestas: el parte en JSON y la página web. "Responder" elige cuál enviar según el webhook.
+// Si hay resumen de IA (ya validado por "Validar IA"), va arriba; las tarjetas son siempre los datos del sistema.
 const p = $input.first().json;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const ZONA = 'Europe/Madrid';
@@ -28,6 +29,16 @@ if (p.error || !Array.isArray(p.dias)) {
   return [{ json: { html, parte: { error: detalle }, sinDatos: true } }];
 }
 
+const NIVELES = { tranquilo: 'Tranquilo', precaucion: 'Precaución', peligro: 'Peligro' };
+const ia = p.ia;
+const bloqueIa = !ia ? '' : ia.disponible ? `
+<div class="ia ${esc(ia.nivel)}">
+  <div class="ia-cab">Resumen redactado con IA &middot; <b>${esc(NIVELES[ia.nivel] || ia.nivel)}</b></div>
+  <h2>${esc(ia.titular)}</h2>
+  <p>${esc(ia.resumen)}</p>
+  <ul>${ia.recomendaciones.map(r => `<li>${esc(r)}</li>`).join('')}</ul>
+  <p class="ia-nota">Redactado por ${esc(ia.modelo || 'Claude')} a partir de los datos de abajo y comprobado antes de publicarlo. Las cifras y las alertas son las de las tarjetas.</p>
+</div>` : `<p class="ia-no">Resumen con IA no disponible: ${esc(ia.motivo)}. Los datos de abajo están completos.</p>`;
 const tarjetas = p.dias.map(x => `
   <div class="card ${x.alertas.length ? 'alerta' : 'ok'}">
     <h2>${esc(dia(x.fecha))}</h2>
@@ -51,10 +62,16 @@ h1{margin:0 0 4px} .sub{color:#5b6b7c;margin:0 0 20px}
 .card p{margin:4px 0} .card ul{margin:8px 0 0;padding-left:18px;color:#c0392b;font-weight:600}
 .sin{color:#27ae60}
 .caducado{background:#fdebd0;border-left:6px solid #e67e22;padding:10px 14px;border-radius:8px;margin-bottom:20px}
+.ia{background:#fff;border-radius:12px;padding:16px 18px;margin-bottom:20px;box-shadow:0 2px 8px rgba(0,0,0,.08);border-left:6px solid #27ae60}
+.ia.precaucion{border-left-color:#e67e22} .ia.peligro{border-left-color:#c0392b}
+.ia h2{margin:4px 0 8px;font-size:1.25rem} .ia p{margin:6px 0} .ia ul{margin:8px 0;padding-left:20px}
+.ia-cab{color:#5b6b7c;font-size:.9rem} .ia-nota{color:#5b6b7c;font-size:.85rem}
+.ia-no{color:#5b6b7c;font-size:.9rem;margin:0 0 16px}
 </style></head><body>
 <h1>Parte de nieve - ${esc(p.estacion)}</h1>
 <p class="sub">Datos: Open-Meteo &middot; ${esc(p.origen)} &middot; actualizado el ${esc(fechaHora(p.actualizado))}</p>
 <div class="estado">${p.hayAlertas ? 'HAY ALERTAS' : 'SIN ALERTAS'}</div>
+${bloqueIa}
 ${p.caducado ? '<div class="caducado"><b>Atención:</b> estos datos tienen más de 24 horas y pueden no estar actualizados.</div>' : ''}
 <div class="grid">${tarjetas || '<p>No hay previsión vigente para hoy ni los próximos días.</p>'}</div>
 </body></html>`;

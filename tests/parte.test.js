@@ -7,7 +7,8 @@ const path = require('node:path');
 // Ejecuta el codigo de un nodo Code fuera de n8n, simulando $input, $env, $() y el static data.
 // programado / prueba: simula que el flujo lo ha lanzado "Cada dia 07:30" o "Webhook probar correo".
 // Devuelve el json del primer item, o null si el nodo no devuelve ninguno.
-function ejecutarNodo(nombre, json, memoria = {}, { env = {}, cfg, programado = false, prueba = false } = {}) {
+// nodos: salida de otros nodos que el codigo lee con $('Nombre').first().json
+function ejecutarNodo(nombre, json, memoria = {}, { env = {}, cfg, programado = false, prueba = false, nodos = {} } = {}) {
   const code = fs.readFileSync(path.join(__dirname, '..', 'src', nombre), 'utf8');
   const $input = { first: () => ({ json }) };
   const $getWorkflowStaticData = () => memoria;
@@ -16,6 +17,7 @@ function ejecutarNodo(nombre, json, memoria = {}, { env = {}, cfg, programado = 
     if (nodo === 'Configuracion') return { first: () => ({ json: config }) };
     if (nodo === 'Cada dia 07:30') return { isExecuted: programado };
     if (nodo === 'Webhook probar correo') return { isExecuted: prueba };
+    if (nodo in nodos) return { first: () => ({ json: nodos[nodo] }), isExecuted: true };
     throw new Error(`nodo inesperado: ${nodo}`);
   };
   const salida = new Function('$input', '$getWorkflowStaticData', '$env', '$', code)($input, $getWorkflowStaticData, env, $);
@@ -191,7 +193,11 @@ test('workflow: una sola cadena para los tres disparadores', () => {
   for (const t of ['Cada dia 07:30', 'Webhook JSON', 'Webhook pagina web', 'Webhook probar correo']) assert.deepStrictEqual(siguiente(t), ['Configuracion']);
   assert.deepStrictEqual(siguiente('Configuracion'), ['Open-Meteo API']);
   assert.deepStrictEqual(siguiente('Open-Meteo API'), ['Generar parte']);
-  assert.deepStrictEqual(siguiente('Generar parte'), ['Generar respuesta']);
+  assert.deepStrictEqual(siguiente('Generar parte'), ['Preparar IA']);
+  assert.deepStrictEqual(siguiente('Preparar IA'), ['¿Llamar a Claude?']);
+  assert.deepStrictEqual(wf.connections['¿Llamar a Claude?'].main.map(r => r.map(c => c.node)), [['Claude API'], ['Validar IA']]);
+  assert.deepStrictEqual(siguiente('Claude API'), ['Validar IA']);
+  assert.deepStrictEqual(siguiente('Validar IA'), ['Generar respuesta']);
   assert.deepStrictEqual(siguiente('Generar respuesta'), ['Responder', 'Preparar correo']);
   assert.deepStrictEqual(siguiente('Preparar correo'), ['Enviar correo']);
   const correo = nodo('Enviar correo');
@@ -205,7 +211,8 @@ test('workflow: una sola cadena para los tres disparadores', () => {
   assert.ok(nodo('Preparar correo').position[1] < nodo('Responder').position[1]);
   const init = fs.readFileSync(path.join(__dirname, '..', 'docker', 'init.sh'), 'utf8');
   assert.ok(init.includes("id: 'SmtpParteNieve01'"));
-  assert.strictEqual(wf.nodes.filter(x => x.type === 'n8n-nodes-base.httpRequest').length, 1);
+  // Una sola llamada a Open-Meteo para todos los disparadores (el otro nodo HTTP es el de Claude)
+  assert.strictEqual(wf.nodes.filter(x => x.type === 'n8n-nodes-base.httpRequest' && x.parameters.url.includes('open-meteo')).length, 1);
   for (const w of ['Webhook JSON', 'Webhook pagina web', 'Webhook probar correo']) {
     assert.ok(nodo(w).webhookId);
     assert.strictEqual(nodo(w).parameters.responseMode, 'responseNode');
@@ -398,4 +405,169 @@ test('correo de prueba: desactivado salvo que PERMITIR_PRUEBA_CORREO=true', () =
 test('datos de respaldo sin coordenadas: no se usan', () => {
   const memoria = { ultimo: { actualizado: new Date().toISOString(), daily: datos(5, 30, -3).daily } };
   assert.throws(() => ejecutarNodo('generar_parte.js', { error: 'timeout' }, memoria), /no hay datos guardados/);
+});
+
+// ---------- resumen redactado con IA ----------
+const ENV_IA = { IA_ACTIVA: 'true' };
+// Parte con fecha fija (domingo 29 de noviembre de 2026) para que la comprobacion de cifras no dependa del dia
+const parteFijo = (nieve, racha, tmin) => ejecutarNodo('generar_parte.js', {
+  daily: { time: ['2026-11-29'], temperature_2m_max: [2], temperature_2m_min: [tmin], snowfall_sum: [nieve], wind_gusts_10m_max: [racha] },
+});
+const prepararIa = (parte, memoria = {}, env = ENV_IA) => ejecutarNodo('preparar_ia.js', parte, memoria, { env });
+const respuestaApi = (salida, extra = {}) => ({
+  model: 'claude-opus-5-5', stop_reason: 'end_turn',
+  content: [{ type: 'thinking', thinking: '' }, { type: 'text', text: typeof salida === 'string' ? salida : JSON.stringify(salida) }],
+  ...extra,
+});
+const validarIa = (prep, respuesta, memoria = {}) => ejecutarNodo('validar_ia.js', respuesta, memoria, { nodos: { 'Preparar IA': prep } });
+const TRANQUILO = {
+  titular: 'Domingo 29 tranquilo en Formigal-Panticosa',
+  resumen: 'Mínima de -3 grados, máxima de 2 y rachas de 30 km/h. Sin nieve nueva.',
+  nivel: 'tranquilo',
+  recomendaciones: ['Buen día para esquiar: revisa el estado de las pistas antes de salir.'],
+};
+
+test('IA: sin clave no se llama a la API y el motivo lo dice', () => {
+  const prep = prepararIa(parteFijo(0, 30, -3), {}, {});
+  assert.strictEqual(prep.llamar, false);
+  assert.deepStrictEqual(prep.ia, { disponible: false, motivo: 'no hay clave de la API de Anthropic (ANTHROPIC_API_KEY)' });
+  const r = validarIa(prep, prep); // "Validar IA" recibe la salida de "Preparar IA"
+  assert.strictEqual(r.ia.disponible, false);
+  assert.strictEqual(r.dias.length, 1); // el parte sale entero
+});
+
+test('IA: con clave prepara una peticion con salida estructurada', () => {
+  const prep = prepararIa(parteFijo(14, 85, -12));
+  assert.strictEqual(prep.llamar, true);
+  const q = prep.peticion;
+  assert.strictEqual(q.model, 'claude-opus-5-5');
+  assert.strictEqual(q.fallbacks, 'default');
+  assert.strictEqual(q.output_config.effort, 'low');
+  assert.strictEqual(q.output_config.format.type, 'json_schema');
+  const esquema = q.output_config.format.schema;
+  assert.deepStrictEqual(esquema.required, ['titular', 'resumen', 'nivel', 'recomendaciones']);
+  assert.strictEqual(esquema.additionalProperties, false);
+  assert.deepStrictEqual(esquema.properties.nivel.enum, ['tranquilo', 'precaucion', 'peligro']);
+  const datos = JSON.parse(q.messages[0].content);
+  assert.strictEqual(datos.dias[0].dia_semana, 'domingo');
+  assert.strictEqual(datos.dias[0].alertas.length, 3);
+  assert.strictEqual(datos.hay_alertas, true);
+  assert.ok(!('thinking' in q), 'Opus 5.5: thinking se omite (adaptativo por defecto)');
+});
+
+test('IA: el modelo es configurable con IA_MODELO', () => {
+  const prep = prepararIa(parteFijo(0, 30, -3), {}, { ...ENV_IA, IA_MODELO: 'claude-sonnet-5-5' });
+  assert.strictEqual(prep.peticion.model, 'claude-sonnet-5-5');
+});
+
+test('IA: si el parte no tiene datos (API del tiempo caida), no se llama', () => {
+  const prep = prepararIa({ error: 'Open-Meteo no responde' });
+  assert.strictEqual(prep.llamar, false);
+  assert.deepStrictEqual(validarIa(prep, prep), { error: 'Open-Meteo no responde' });
+});
+
+test('IA: respuesta correcta -> resumen disponible y guardado', () => {
+  const memoria = {};
+  const prep = prepararIa(parteFijo(0, 30, -3), memoria);
+  const r = validarIa(prep, respuestaApi(TRANQUILO), memoria);
+  assert.strictEqual(r.ia.disponible, true);
+  assert.strictEqual(r.ia.titular, TRANQUILO.titular);
+  assert.strictEqual(r.ia.modelo, 'claude-opus-5-5');
+  assert.strictEqual(r.dias.length, 1);
+  assert.ok(memoria.ia && memoria.ia.resultado.disponible);
+});
+
+test('IA: mismos datos -> se reutiliza el texto guardado sin llamar a la API', () => {
+  const memoria = {};
+  validarIa(prepararIa(parteFijo(0, 30, -3), memoria), respuestaApi(TRANQUILO), memoria);
+  const prep = prepararIa(parteFijo(0, 30, -3), memoria);
+  assert.strictEqual(prep.llamar, false);
+  assert.strictEqual(prep.ia.guardado, true);
+  // Si cambian los datos, se vuelve a pedir
+  assert.strictEqual(prepararIa(parteFijo(0, 35, -3), memoria).llamar, true);
+});
+
+const motivoCon = (parte, respuesta) => validarIa(prepararIa(parte), respuesta).ia.motivo;
+
+test('IA: errores de la API -> el parte sale sin resumen y con el motivo', () => {
+  const p = parteFijo(0, 30, -3);
+  // Formato real de n8n (capturado con una clave falsa contra la API de verdad)
+  const error401 = { error: { message: 'Authorization failed - please check your credentials', name: 'NodeApiError', description: 'invalid x-api-key',
+    cause: { name: 'AxiosError', message: '401 - "{\\"type\\":\\"error\\",\\"error\\":{\\"type\\":\\"authentication_error\\",\\"message\\":\\"invalid x-api-key\\"}}"' } } };
+  assert.strictEqual(motivoCon(p, error401), 'la clave de la API no es válida (HTTP 401)');
+  assert.strictEqual(motivoCon(p, { error: { message: 'x', cause: { message: '429 - "{}"' } } }), 'se ha superado el límite de uso de la API o no queda crédito (HTTP 429)');
+  assert.strictEqual(motivoCon(p, { error: { message: 'x', cause: { message: '503 - "{}"' } } }), 'la API de Anthropic no está disponible (HTTP 503)');
+  assert.strictEqual(motivoCon(p, { error: { message: 'timeout of 60000ms exceeded' } }), 'la API no respondió correctamente');
+  assert.strictEqual(motivoCon(p, respuestaApi(TRANQUILO, { stop_reason: 'refusal' })), 'el modelo rechazó la petición');
+  assert.strictEqual(motivoCon(p, respuestaApi(TRANQUILO, { stop_reason: 'max_tokens' })), 'la respuesta llegó cortada (max_tokens)');
+});
+
+test('IA: formato incorrecto -> se rechaza', () => {
+  const p = parteFijo(0, 30, -3);
+  assert.strictEqual(motivoCon(p, respuestaApi('esto no es json')), 'la respuesta no es un JSON válido');
+  assert.match(motivoCon(p, respuestaApi({ ...TRANQUILO, titular: '' })), /titular vacío/);
+  assert.match(motivoCon(p, respuestaApi({ ...TRANQUILO, titular: 'x'.repeat(121) })), /demasiado largo/);
+  assert.match(motivoCon(p, respuestaApi({ ...TRANQUILO, nivel: 'regular' })), /nivel desconocido/);
+  assert.match(motivoCon(p, respuestaApi({ ...TRANQUILO, recomendaciones: [] })), /recomendaciones no válidas/);
+  assert.match(motivoCon(p, respuestaApi({ ...TRANQUILO, recomendaciones: ['a', 'b', 'c', 'd'] })), /recomendaciones no válidas/);
+  assert.match(motivoCon(p, respuestaApi({ ...TRANQUILO, extra: 'x' })), /campos inesperados: extra/);
+});
+
+test('IA: el nivel tiene que cuadrar con las alertas del sistema', () => {
+  assert.strictEqual(motivoCon(parteFijo(14, 30, -3), respuestaApi({ ...TRANQUILO, titular: 'Nevada', resumen: 'Llegan 14 cm.' })), 'el texto dice "tranquilo" pero hay alertas');
+  assert.strictEqual(motivoCon(parteFijo(0, 30, -3), respuestaApi({ ...TRANQUILO, nivel: 'peligro' })), 'el texto avisa de un peligro, pero no hay alertas');
+});
+
+test('IA: cifras inventadas -> se rechaza; las de los datos se aceptan', () => {
+  const p = parteFijo(0, 30, -3);
+  assert.strictEqual(motivoCon(p, respuestaApi({ ...TRANQUILO, resumen: 'Rachas de 45 km/h y 20 cm de nieve.' })), 'el texto incluye cifras que no están en los datos (45, 20)');
+  assert.match(motivoCon(p, respuestaApi({ ...TRANQUILO, recomendaciones: ['Llega antes de las 9.'] })), /\(9\)/);
+  // Valores, sus redondeos y valores absolutos, umbrales y el dia del mes estan permitidos
+  const ok = validarIa(prepararIa(parteFijo(0, 30.4, -3.6)), respuestaApi({
+    ...TRANQUILO, titular: 'Domingo 29 tranquilo', resumen: 'Mínima de 3,6 grados bajo cero (unos 4), rachas de 30 km/h, lejos del umbral de 70.',
+  }));
+  assert.strictEqual(ok.ia.disponible, true, ok.ia.motivo);
+});
+
+test('IA: la pagina muestra el resumen (escapado) o el motivo si no esta disponible', () => {
+  const conIa = validarIa(prepararIa(parteFijo(0, 30, -3)), respuestaApi({ ...TRANQUILO, titular: 'Día <b>tranquilo</b>' }));
+  const h = ejecutarNodo('generar_respuesta.js', conIa).html;
+  assert.ok(h.includes('Resumen redactado con IA'));
+  assert.ok(h.includes('Día &lt;b&gt;tranquilo&lt;/b&gt;'));
+  assert.ok(h.includes('Redactado por claude-opus-5-5'));
+  const sinIa = validarIa(prepararIa(parteFijo(0, 30, -3), {}, {}), prepararIa(parteFijo(0, 30, -3), {}, {}));
+  const h2 = ejecutarNodo('generar_respuesta.js', sinIa);
+  assert.ok(h2.html.includes('Resumen con IA no disponible: no hay clave'));
+  assert.strictEqual(h2.parte.ia.disponible, false); // tambien en el JSON
+});
+
+test('IA: el correo incluye el resumen cuando lo hay', () => {
+  const conIa = validarIa(prepararIa(parteFijo(14, 30, -3)), respuestaApi({
+    titular: 'Nevada fuerte el domingo 29', resumen: 'Se esperan 14 cm de nieve.', nivel: 'precaucion', recomendaciones: ['Lleva cadenas.'],
+  }));
+  assert.strictEqual(conIa.ia.disponible, true, conIa.ia.motivo);
+  const resp = ejecutarNodo('generar_respuesta.js', conIa);
+  const c = ejecutarNodo('preparar_correo.js', resp, {}, { env: ENV_CORREO, programado: true });
+  assert.ok(c.texto.includes('Resumen (redactado con IA): Nevada fuerte el domingo 29'));
+  assert.ok(c.html.includes('Lleva cadenas.'));
+});
+
+test('IA: el nodo Claude API y la clave', () => {
+  const wf = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'workflow_parte_nieve.json'), 'utf8'));
+  const n = wf.nodes.find(x => x.name === 'Claude API');
+  assert.strictEqual(n.parameters.url, 'https://api.anthropic.com/v1/messages');
+  assert.strictEqual(n.parameters.nodeCredentialType, 'anthropicApi');
+  assert.deepStrictEqual(n.credentials, { anthropicApi: { id: 'AnthropicParte01', name: 'Anthropic parte de nieve' } });
+  const cab = Object.fromEntries(n.parameters.headerParameters.parameters.map(h => [h.name, h.value]));
+  assert.strictEqual(cab['anthropic-version'], '2026-10-21');
+  assert.strictEqual(cab['anthropic-beta'], 'server-side-fallback-2026-07-01');
+  assert.strictEqual(n.onError, 'continueRegularOutput');
+  assert.strictEqual(n.parameters.options.timeout, 30000);
+  assert.ok(!n.retryOnFail, 'sin reintentos: el peor caso son 30 s, no 60+');
+  // La clave nunca esta en el flujo ni llega al servicio n8n: solo n8n-init la recibe
+  assert.ok(!fs.readFileSync(path.join(__dirname, '..', 'workflow_parte_nieve.json'), 'utf8').includes('sk-ant'));
+  const compose = fs.readFileSync(path.join(__dirname, '..', 'docker-compose.yml'), 'utf8');
+  assert.ok(compose.includes('IA_ACTIVA=${ANTHROPIC_API_KEY:+true}'));
+  assert.strictEqual(compose.match(/ANTHROPIC_API_KEY=/g).length, 1, 'la clave solo se pasa a n8n-init');
+  assert.ok(fs.readFileSync(path.join(__dirname, '..', 'docker', 'init.sh'), 'utf8').includes("id: 'AnthropicParte01'"));
 });

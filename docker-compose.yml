@@ -34,6 +34,8 @@ services:
       - SMTP_SSL=${SMTP_SSL:-false}
       - SMTP_USER=${SMTP_USER:-}
       - SMTP_PASSWORD=${SMTP_PASSWORD:-}
+      # Resumen con IA (opcional). Sin clave, el parte sale igual sin el resumen.
+      - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
     volumes:
       - n8n_data:/home/node/.n8n
       - ./workflow_parte_nieve.json:/proyecto/workflow_parte_nieve.json:ro
@@ -76,6 +78,9 @@ services:
       # Webhook "probar correo" (no pide contraseña). Activado para la demo; ponlo a false si
       # n8n es accesible desde fuera o usas un servidor de correo real.
       - PERMITIR_PRUEBA_CORREO=${PERMITIR_PRUEBA_CORREO:-true}
+      # Resumen con IA: n8n solo recibe si hay clave (true/vacio), nunca la clave
+      - IA_ACTIVA=${ANTHROPIC_API_KEY:+true}
+      - IA_MODELO=${IA_MODELO:-claude-opus-5-5}
 
 volumes:
   n8n_data:

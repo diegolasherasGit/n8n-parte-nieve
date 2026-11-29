@@ -32,10 +32,13 @@ if (prueba) avisos.push('Correo de prueba enviado a petición (webhook "probar c
 if (p.origen !== 'en directo') avisos.push(`Datos de respaldo: ${p.origen}.`);
 if (p.caducado) avisos.push('Atención: estos datos tienen más de 24 horas y pueden no estar actualizados.');
 
+// Resumen de IA (si lo hay): va primero; las alertas y la tabla siguen siendo los datos del sistema.
+const ia = p.ia && p.ia.disponible ? p.ia : null;
 const texto = [
   `Parte de nieve - ${p.estacion}`,
   ...avisos,
   '',
+  ...(ia ? [`Resumen (redactado con IA): ${ia.titular}`, ia.resumen, ...ia.recomendaciones.map(r => `  * ${r}`), ''] : []),
   ...(conAlertas.length ? conAlertas.map(x => `${dia(x.fecha)}:\n${x.alertas.map(a => `  - ${a}`).join('\n')}`) : ['Sin alertas en los próximos días.']),
   '',
   'Previsión completa:',
@@ -45,6 +48,7 @@ const texto = [
 const html = `<div style="font-family:system-ui,sans-serif;color:#1b2a3a">
 <h2 style="margin:0 0 8px">Parte de nieve - ${esc(p.estacion)}</h2>
 ${avisos.map(a => `<p style="background:#fdebd0;border-left:4px solid #e67e22;padding:6px 10px">${esc(a)}</p>`).join('\n')}
+${ia ? `<div style="border-left:4px solid #5b6b7c;padding:4px 12px;margin:12px 0"><div style="color:#5b6b7c;font-size:13px">Resumen redactado con IA</div><p style="font-weight:600;margin:4px 0">${esc(ia.titular)}</p><p style="margin:4px 0">${esc(ia.resumen)}</p><ul style="margin:4px 0">${ia.recomendaciones.map(r => `<li>${esc(r)}</li>`).join('')}</ul></div>` : ''}
 ${conAlertas.length ? '' : '<p style="color:#27ae60;font-weight:600">Sin alertas en los próximos días.</p>'}
 ${conAlertas.map(x => `<h3 style="margin:16px 0 4px">${esc(dia(x.fecha))}</h3>
 <ul style="margin:0;color:#c0392b;font-weight:600">${x.alertas.map(a => `<li>${esc(a)}</li>`).join('')}</ul>`).join('\n')}

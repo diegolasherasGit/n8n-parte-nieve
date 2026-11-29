@@ -24,6 +24,11 @@ web=$(curl -s -w '\n%{http_code} %{content_type}' --max-time 60 "$N8N/webhook/pa
 json=$(curl -s -w '\n%{http_code} %{content_type}' --max-time 60 "$N8N/webhook/parte-nieve")
 [[ "$json" == *"200 application/json"* && "$json" == *'"dias"'* ]] && ok "JSON (200, con días)" || falla "JSON: $(tail -n1 <<<"$json")"
 
+echo "Resumen con IA"
+ia=$(curl -s --max-time 60 "$N8N/webhook/parte-nieve" | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{const ia=JSON.parse(d).ia;console.log(ia?(ia.disponible?'disponible':'no disponible: '+ia.motivo):'falta')})")
+[[ "$ia" == "disponible" || "$ia" == "no disponible: "* ]] && ok "el JSON incluye el resumen o el motivo ($ia)" || falla "el JSON no incluye el campo ia ($ia)"
+[[ "$web" == *"Resumen redactado con IA"* || "$web" == *"Resumen con IA no disponible"* ]] && ok "la página muestra el resumen o el motivo" || falla "la página no muestra nada del resumen con IA"
+
 echo "Correo"
 antes=$(correos)
 curl -s -o /dev/null --max-time 60 "$N8N/webhook/parte-nieve-web"
