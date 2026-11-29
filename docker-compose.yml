@@ -5,6 +5,8 @@
 #   - Correos recibidos:      http://localhost:8025   (Mailpit)
 #   - Editor de n8n:          http://localhost:5678   (demo@example.com / ParteNieve-demo1)
 # Cualquier valor se puede cambiar en un archivo .env (ver .env.example), sin tocar este archivo.
+# Resumen con IA gratis y en local (Ollama, descarga unos GB la primera vez):
+#   IA_PROVEEDOR=ollama docker compose --profile ia-local up -d
 
 x-n8n: &n8n
   # Version fija para que el entorno sea reproducible. Para actualizar, cambiala aqui a proposito.
@@ -19,6 +21,26 @@ services:
     restart: unless-stopped
     ports:
       - "8025:8025"
+
+  # Modelo de IA local y gratuito (opcional: solo con el perfil "ia-local").
+  ollama:
+    image: ollama/ollama:0.40.19
+    profiles: ["ia-local"]
+    restart: unless-stopped
+    volumes:
+      - ollama_data:/root/.ollama
+
+  # Descarga el modelo la primera vez (las siguientes, ya lo tiene y termina enseguida).
+  ollama-modelo:
+    image: ollama/ollama:0.40.19
+    profiles: ["ia-local"]
+    restart: "no"
+    depends_on:
+      ollama:
+        condition: service_started
+    environment:
+      - OLLAMA_HOST=ollama:11434
+    entrypoint: ["/bin/sh", "-c", "until ollama list >/dev/null 2>&1; do sleep 1; done; ollama pull ${OLLAMA_MODELO:-qwen2.5:3b}"]
 
   # Se ejecuta una vez en cada arranque: credencial SMTP, importa el flujo y lo publica (docker/init.sh).
   n8n-init:
@@ -78,9 +100,13 @@ services:
       # Webhook "probar correo" (no pide contraseña). Activado para la demo; ponlo a false si
       # n8n es accesible desde fuera o usas un servidor de correo real.
       - PERMITIR_PRUEBA_CORREO=${PERMITIR_PRUEBA_CORREO:-true}
-      # Resumen con IA: n8n solo recibe si hay clave (true/vacio), nunca la clave
-      - IA_ACTIVA=${ANTHROPIC_API_KEY:+true}
+      # Resumen con IA: "anthropic" (Claude, con clave) u "ollama" (local, perfil ia-local).
+      # De Anthropic, n8n solo recibe si hay clave (true/vacio), nunca la clave.
+      - IA_PROVEEDOR=${IA_PROVEEDOR:-anthropic}
+      - ANTHROPIC_CONFIGURADA=${ANTHROPIC_API_KEY:+true}
       - IA_MODELO=${IA_MODELO:-claude-opus-5-5}
+      - OLLAMA_MODELO=${OLLAMA_MODELO:-qwen2.5:3b}
 
 volumes:
   n8n_data:
+  ollama_data:

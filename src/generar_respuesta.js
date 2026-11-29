@@ -37,7 +37,7 @@ const bloqueIa = !ia ? '' : ia.disponible ? `
   <h2>${esc(ia.titular)}</h2>
   <p>${esc(ia.resumen)}</p>
   <ul>${ia.recomendaciones.map(r => `<li>${esc(r)}</li>`).join('')}</ul>
-  <p class="ia-nota">Redactado por ${esc(ia.modelo || 'Claude')} a partir de los datos de abajo y comprobado antes de publicarlo. Las cifras y las alertas son las de las tarjetas.</p>
+  <p class="ia-nota">Redactado por ${esc(ia.modelo || 'la IA')}${ia.proveedor === 'ollama' ? ' (modelo local, Ollama)' : ''} a partir de los datos de abajo y comprobado antes de publicarlo. Las cifras y las alertas son las de las tarjetas.</p>
 </div>` : `<p class="ia-no">Resumen con IA no disponible: ${esc(ia.motivo)}. Los datos de abajo están completos.</p>`;
 const tarjetas = p.dias.map(x => `
   <div class="card ${x.alertas.length ? 'alerta' : 'ok'}">

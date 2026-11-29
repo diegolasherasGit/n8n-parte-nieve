@@ -1,7 +1,8 @@
 // Nodo "Validar IA" (Code, Run Once for All Items)
-// Comprueba la respuesta de Claude antes de usarla. Si algo no cuadra, el parte sale igual, sin el
+// Comprueba la respuesta de la IA (Claude u Ollama) antes de usarla. Si algo no cuadra, el parte sale igual, sin el
 // resumen de IA y con el motivo: la IA nunca impide que se publique el parte numérico.
-// Le llega la salida de "Claude API" (si se llamó) o la de "Preparar IA" (si no hacía falta llamar).
+// Le llega la salida de "Claude API" u "Ollama local" (si se llamó) o la de "Preparar IA" (si no hacía falta).
+// Las comprobaciones de formato y contenido son las mismas para los dos proveedores.
 const prep = $('Preparar IA').first().json;
 const memoria = $getWorkflowStaticData('global');
 const parte = prep.parte;
@@ -12,24 +13,40 @@ const noDisponible = (motivo) => con({ disponible: false, motivo });
 if (!prep.llamar) return con(prep.ia);
 
 const r = $input.first().json;
+const ollama = prep.proveedor === 'ollama';
+const QUIEN = ollama ? 'Ollama' : 'la API de Anthropic';
 
 // 1. La llamada
 if (r.error) {
   // n8n guarda el código HTTP en error.cause.message ("401 - {...}") o en error.message.
   const e = typeof r.error === 'string' ? { message: r.error } : r.error;
-  const textos = [e.cause && e.cause.message, e.httpCode, e.message].filter(Boolean).map(String);
+  const textos = [e.cause && e.cause.message, e.cause && e.cause.code, e.httpCode, e.message, e.description].filter(Boolean).map(String);
   const http = textos.map(t => (t.match(/^(\d{3})\b/) || [])[1]).find(Boolean);
-  const MOTIVOS = { 401: 'la clave de la API no es válida', 403: 'la clave no tiene permiso para este modelo',
-    429: 'se ha superado el límite de uso de la API o no queda crédito', 529: 'la API está saturada' };
-  const motivo = MOTIVOS[http] || (http >= 500 ? 'la API de Anthropic no está disponible' : 'la API no respondió correctamente');
+  const todo = textos.join(' ');
+  if (/ECONNREFUSED|ENOTFOUND|EAI_AGAIN/.test(todo)) {
+    return noDisponible(ollama ? 'no se pudo conectar con Ollama (¿está arrancado el perfil ia-local?)' : 'no se pudo conectar con la API de Anthropic');
+  }
+  if (!http && /timeout|ETIMEDOUT|ECONNABORTED/i.test(todo)) return noDisponible(`${QUIEN} tardó demasiado en responder`);
+  const MOTIVOS = ollama
+    ? { 404: 'el modelo no está descargado en Ollama' }
+    : { 401: 'la clave de la API no es válida', 403: 'la clave no tiene permiso para este modelo',
+        429: 'se ha superado el límite de uso de la API o no queda crédito', 529: 'la API está saturada' };
+  const motivo = MOTIVOS[http] || (http >= 500 ? `${QUIEN} no está disponible` : `${QUIEN} no respondió correctamente`);
   return noDisponible(`${motivo}${http ? ` (HTTP ${http})` : ''}`);
 }
-if (r.stop_reason === 'refusal') return noDisponible('el modelo rechazó la petición');
-if (r.stop_reason === 'max_tokens') return noDisponible('la respuesta llegó cortada (max_tokens)');
-if (r.stop_reason !== 'end_turn') return noDisponible(`respuesta inesperada de la API (stop_reason: ${r.stop_reason})`);
+let texto;
+if (ollama) {
+  if (r.done_reason === 'length') return noDisponible('la respuesta llegó cortada (límite de longitud)');
+  if (!r.message || typeof r.message.content !== 'string') return noDisponible('respuesta inesperada de Ollama');
+  texto = r.message.content;
+} else {
+  if (r.stop_reason === 'refusal') return noDisponible('el modelo rechazó la petición');
+  if (r.stop_reason === 'max_tokens') return noDisponible('la respuesta llegó cortada (max_tokens)');
+  if (r.stop_reason !== 'end_turn') return noDisponible(`respuesta inesperada de la API (stop_reason: ${r.stop_reason})`);
+  texto = (Array.isArray(r.content) ? r.content : []).filter(b => b.type === 'text').map(b => b.text).join('');
+}
 
 // 2. El formato: el texto debe ser el JSON del esquema
-const texto = (Array.isArray(r.content) ? r.content : []).filter(b => b.type === 'text').map(b => b.text).join('');
 let out;
 try { out = JSON.parse(texto); } catch (e) { return noDisponible('la respuesta no es un JSON válido'); }
 
@@ -72,6 +89,7 @@ const ia = {
   nivel: out.nivel,
   recomendaciones: out.recomendaciones.map(x => x.trim()),
   modelo: r.model,
+  proveedor: prep.proveedor,
   generado: new Date().toISOString(),
 };
 memoria.ia = { clave: prep.clave, resultado: ia };

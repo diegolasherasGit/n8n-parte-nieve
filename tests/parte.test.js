@@ -194,9 +194,12 @@ test('workflow: una sola cadena para los tres disparadores', () => {
   assert.deepStrictEqual(siguiente('Configuracion'), ['Open-Meteo API']);
   assert.deepStrictEqual(siguiente('Open-Meteo API'), ['Generar parte']);
   assert.deepStrictEqual(siguiente('Generar parte'), ['Preparar IA']);
-  assert.deepStrictEqual(siguiente('Preparar IA'), ['¿Llamar a Claude?']);
-  assert.deepStrictEqual(wf.connections['¿Llamar a Claude?'].main.map(r => r.map(c => c.node)), [['Claude API'], ['Validar IA']]);
+  assert.deepStrictEqual(siguiente('Preparar IA'), ['¿Llamar a la IA?']);
+  const ramas = n => wf.connections[n].main.map(r => r.map(c => c.node));
+  assert.deepStrictEqual(ramas('¿Llamar a la IA?'), [['¿Claude u Ollama?'], ['Validar IA']]);
+  assert.deepStrictEqual(ramas('¿Claude u Ollama?'), [['Claude API'], ['Ollama local']]);
   assert.deepStrictEqual(siguiente('Claude API'), ['Validar IA']);
+  assert.deepStrictEqual(siguiente('Ollama local'), ['Validar IA']);
   assert.deepStrictEqual(siguiente('Validar IA'), ['Generar respuesta']);
   assert.deepStrictEqual(siguiente('Generar respuesta'), ['Responder', 'Preparar correo']);
   assert.deepStrictEqual(siguiente('Preparar correo'), ['Enviar correo']);
@@ -408,7 +411,7 @@ test('datos de respaldo sin coordenadas: no se usan', () => {
 });
 
 // ---------- resumen redactado con IA ----------
-const ENV_IA = { IA_ACTIVA: 'true' };
+const ENV_IA = { ANTHROPIC_CONFIGURADA: 'true' };
 // Parte con fecha fija (domingo 29 de noviembre de 2026) para que la comprobacion de cifras no dependa del dia
 const parteFijo = (nieve, racha, tmin) => ejecutarNodo('generar_parte.js', {
   daily: { time: ['2026-11-29'], temperature_2m_max: [2], temperature_2m_min: [tmin], snowfall_sum: [nieve], wind_gusts_10m_max: [racha] },
@@ -497,7 +500,8 @@ test('IA: errores de la API -> el parte sale sin resumen y con el motivo', () =>
   assert.strictEqual(motivoCon(p, error401), 'la clave de la API no es válida (HTTP 401)');
   assert.strictEqual(motivoCon(p, { error: { message: 'x', cause: { message: '429 - "{}"' } } }), 'se ha superado el límite de uso de la API o no queda crédito (HTTP 429)');
   assert.strictEqual(motivoCon(p, { error: { message: 'x', cause: { message: '503 - "{}"' } } }), 'la API de Anthropic no está disponible (HTTP 503)');
-  assert.strictEqual(motivoCon(p, { error: { message: 'timeout of 60000ms exceeded' } }), 'la API no respondió correctamente');
+  assert.strictEqual(motivoCon(p, { error: { message: 'timeout of 30000ms exceeded' } }), 'la API de Anthropic tardó demasiado en responder');
+  assert.strictEqual(motivoCon(p, { error: { message: 'algo raro' } }), 'la API de Anthropic no respondió correctamente');
   assert.strictEqual(motivoCon(p, respuestaApi(TRANQUILO, { stop_reason: 'refusal' })), 'el modelo rechazó la petición');
   assert.strictEqual(motivoCon(p, respuestaApi(TRANQUILO, { stop_reason: 'max_tokens' })), 'la respuesta llegó cortada (max_tokens)');
 });
@@ -567,7 +571,96 @@ test('IA: el nodo Claude API y la clave', () => {
   // La clave nunca esta en el flujo ni llega al servicio n8n: solo n8n-init la recibe
   assert.ok(!fs.readFileSync(path.join(__dirname, '..', 'workflow_parte_nieve.json'), 'utf8').includes('sk-ant'));
   const compose = fs.readFileSync(path.join(__dirname, '..', 'docker-compose.yml'), 'utf8');
-  assert.ok(compose.includes('IA_ACTIVA=${ANTHROPIC_API_KEY:+true}'));
+  assert.ok(compose.includes('ANTHROPIC_CONFIGURADA=${ANTHROPIC_API_KEY:+true}'));
   assert.strictEqual(compose.match(/ANTHROPIC_API_KEY=/g).length, 1, 'la clave solo se pasa a n8n-init');
   assert.ok(fs.readFileSync(path.join(__dirname, '..', 'docker', 'init.sh'), 'utf8').includes("id: 'AnthropicParte01'"));
+});
+
+// ---------- IA local con Ollama ----------
+const ENV_OLLAMA = { IA_PROVEEDOR: 'ollama' };
+const respuestaOllama = (salida, extra = {}) => ({
+  model: 'qwen2.5:3b', done: true, done_reason: 'stop',
+  message: { role: 'assistant', content: typeof salida === 'string' ? salida : JSON.stringify(salida) },
+  ...extra,
+});
+
+test('Ollama: no necesita clave y prepara la peticion con el esquema en "format"', () => {
+  const prep = prepararIa(parteFijo(0, 30, -3), {}, ENV_OLLAMA);
+  assert.strictEqual(prep.llamar, true);
+  assert.strictEqual(prep.proveedor, 'ollama');
+  assert.strictEqual(prep.url, 'http://ollama:11434/api/chat');
+  const q = prep.peticion;
+  assert.strictEqual(q.model, 'qwen2.5:3b');
+  assert.strictEqual(q.stream, false);
+  assert.deepStrictEqual(q.format.required, ['titular', 'resumen', 'nivel', 'recomendaciones']);
+  assert.strictEqual(q.messages[0].role, 'system');
+  // Mismas instrucciones que para Claude
+  const claude = prepararIa(parteFijo(0, 30, -3)).peticion;
+  assert.strictEqual(q.messages[0].content, claude.system);
+  assert.deepStrictEqual(q.format, claude.output_config.format.schema);
+});
+
+test('Ollama: modelo y direccion configurables', () => {
+  const prep = prepararIa(parteFijo(0, 30, -3), {}, { ...ENV_OLLAMA, OLLAMA_MODELO: 'llama3.2:3b', OLLAMA_URL: 'http://localhost:11434' });
+  assert.strictEqual(prep.peticion.model, 'llama3.2:3b');
+  assert.strictEqual(prep.url, 'http://localhost:11434/api/chat');
+});
+
+test('configuracion: IA_PROVEEDOR desconocido da un error claro', () => {
+  assert.throws(() => ejecutarNodo('configuracion.js', {}, {}, { env: { IA_PROVEEDOR: 'gpt' } }), /IA_PROVEEDOR debe ser "anthropic" u "ollama"/);
+});
+
+test('Ollama: respuesta correcta -> resumen disponible, marcado como local', () => {
+  const r = validarIa(prepararIa(parteFijo(0, 30, -3), {}, ENV_OLLAMA), respuestaOllama(TRANQUILO));
+  assert.strictEqual(r.ia.disponible, true, r.ia.motivo);
+  assert.strictEqual(r.ia.modelo, 'qwen2.5:3b');
+  assert.strictEqual(r.ia.proveedor, 'ollama');
+  assert.ok(ejecutarNodo('generar_respuesta.js', r).html.includes('Redactado por qwen2.5:3b (modelo local, Ollama)'));
+});
+
+test('Ollama: las mismas validaciones que con Claude', () => {
+  const prep = prepararIa(parteFijo(0, 30, -3), {}, ENV_OLLAMA);
+  const motivo = resp => validarIa(prep, resp).ia.motivo;
+  assert.strictEqual(motivo(respuestaOllama('no es json')), 'la respuesta no es un JSON válido');
+  assert.match(motivo(respuestaOllama({ ...TRANQUILO, resumen: 'Rachas de 45 km/h.' })), /cifras que no están en los datos \(45\)/);
+  assert.strictEqual(motivo(respuestaOllama({ ...TRANQUILO, nivel: 'peligro' })), 'el texto avisa de un peligro, pero no hay alertas');
+  assert.strictEqual(motivo(respuestaOllama(TRANQUILO, { done_reason: 'length' })), 'la respuesta llegó cortada (límite de longitud)');
+  assert.strictEqual(motivo({ model: 'x' }), 'respuesta inesperada de Ollama');
+});
+
+test('Ollama: errores de conexion, modelo no descargado y tiempo agotado', () => {
+  const prep = prepararIa(parteFijo(0, 30, -3), {}, ENV_OLLAMA);
+  const motivo = resp => validarIa(prep, resp).ia.motivo;
+  assert.strictEqual(motivo({ error: { message: 'connect ECONNREFUSED 172.18.0.3:11434' } }), 'no se pudo conectar con Ollama (¿está arrancado el perfil ia-local?)');
+  assert.strictEqual(motivo({ error: { message: 'getaddrinfo ENOTFOUND ollama' } }), 'no se pudo conectar con Ollama (¿está arrancado el perfil ia-local?)');
+  assert.strictEqual(motivo({ error: { message: 'x', cause: { message: '404 - "{\\"error\\":\\"model not found\\"}"' } } }), 'el modelo no está descargado en Ollama (HTTP 404)');
+  assert.strictEqual(motivo({ error: { message: 'timeout of 180000ms exceeded' } }), 'Ollama tardó demasiado en responder');
+});
+
+test('Ollama: el texto guardado de un proveedor no se reutiliza con el otro', () => {
+  const memoria = {};
+  validarIa(prepararIa(parteFijo(0, 30, -3), memoria, ENV_OLLAMA), respuestaOllama(TRANQUILO), memoria);
+  assert.strictEqual(prepararIa(parteFijo(0, 30, -3), memoria, ENV_OLLAMA).llamar, false);
+  assert.strictEqual(prepararIa(parteFijo(0, 30, -3), memoria, ENV_IA).llamar, true);
+});
+
+test('Ollama: nodo HTTP sin credencial y perfil opcional en docker-compose', () => {
+  const wf = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'workflow_parte_nieve.json'), 'utf8'));
+  const n = wf.nodes.find(x => x.name === 'Ollama local');
+  assert.strictEqual(n.parameters.url, '={{ $json.url }}');
+  assert.ok(!n.credentials);
+  assert.strictEqual(n.onError, 'continueRegularOutput');
+  const compose = fs.readFileSync(path.join(__dirname, '..', 'docker-compose.yml'), 'utf8');
+  assert.strictEqual((compose.match(/profiles: \["ia-local"\]/g) || []).length, 2); // ollama y ollama-modelo
+  assert.ok(!/image: ollama\/ollama:latest/.test(compose), 'version de Ollama fijada');
+});
+
+test('IA: el texto guardado depende tambien de las instrucciones y del esquema', () => {
+  const prep = prepararIa(parteFijo(0, 30, -3));
+  const clave = JSON.parse(prep.clave);
+  assert.strictEqual(clave.sistema, prep.peticion.system);
+  assert.deepStrictEqual(clave.esquema, prep.peticion.output_config.format.schema);
+  // Un texto guardado con otras instrucciones no se reutiliza
+  const memoria = { ia: { clave: JSON.stringify({ ...clave, sistema: 'instrucciones antiguas' }), resultado: { disponible: true } } };
+  assert.strictEqual(prepararIa(parteFijo(0, 30, -3), memoria).llamar, true);
 });

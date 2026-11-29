@@ -14,6 +14,12 @@ const POR_DEFECTO = {
   UMBRAL_FRIO_C: -10,
 };
 
+const PROVEEDORES_IA = ['anthropic', 'ollama'];
+const proveedorIa = (env.IA_PROVEEDOR || 'anthropic').trim();
+if (!PROVEEDORES_IA.includes(proveedorIa)) {
+  throw new Error(`La variable IA_PROVEEDOR debe ser "anthropic" u "ollama" y vale "${proveedorIa}"`);
+}
+
 function numero(nombre) {
   const valor = env[nombre];
   if (valor === undefined || valor === '') return POR_DEFECTO[nombre];
@@ -40,11 +46,15 @@ return [{
       // El webhook "probar correo" no pide contraseña: solo funciona si se activa a propósito.
       permitirPrueba: env.PERMITIR_PRUEBA_CORREO === 'true',
     },
-    // Resumen redactado con IA. IA_ACTIVA solo dice si hay clave; la clave la tiene únicamente
-    // la credencial de n8n (la crea n8n-init), nunca este nodo.
+    // Resumen redactado con IA, con dos proveedores:
+    //   anthropic: API de Claude. ANTHROPIC_CONFIGURADA solo dice si hay clave; la clave la tiene
+    //              únicamente la credencial de n8n (la crea n8n-init), nunca este nodo.
+    //   ollama:    modelo local y gratuito (perfil "ia-local" de docker-compose), sin clave.
     ia: {
-      activa: env.IA_ACTIVA === 'true',
-      modelo: env.IA_MODELO || 'claude-opus-5-5',
+      proveedor: proveedorIa,
+      activa: proveedorIa === 'ollama' || env.ANTHROPIC_CONFIGURADA === 'true',
+      modelo: proveedorIa === 'ollama' ? (env.OLLAMA_MODELO || 'qwen2.5:3b') : (env.IA_MODELO || 'claude-opus-5-5'),
+      urlOllama: env.OLLAMA_URL || 'http://ollama:11434',
     },
   },
 }];

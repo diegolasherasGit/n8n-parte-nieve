@@ -2,12 +2,13 @@
 //
 // Una sola cadena para los cuatro disparadores:
 //   Cada dia 07:30 / Webhook JSON / Webhook pagina web / Webhook probar correo
-//     -> Configuracion -> Open-Meteo API -> Generar parte -> Preparar IA -> ¿Llamar a Claude?
-//          si -> Claude API -> Validar IA          no -> Validar IA
+//     -> Configuracion -> Open-Meteo API -> Generar parte -> Preparar IA -> ¿Llamar a la IA?
+//          si -> ¿Claude u Ollama? -> Claude API | Ollama local -> Validar IA      no -> Validar IA
 //     -> Generar respuesta -> Preparar correo -> Enviar correo
 //                          \-> Responder
-// "Preparar IA" / "Claude API" / "Validar IA": resumen redactado por Claude con salida estructurada,
-// validado en codigo. Si no hay clave o algo falla, el parte sale igual (sin el resumen).
+// "Preparar IA" / "Claude API" u "Ollama local" / "Validar IA": resumen redactado con IA (salida
+// estructurada), validado en codigo. Proveedor con IA_PROVEEDOR. Si no hay IA o algo falla, el parte
+// sale igual (sin el resumen).
 // "Preparar correo" solo deja pasar la ejecucion diaria con alertas o el webhook de prueba
 // (ver src/preparar_correo.js). Esta mas arriba que "Responder" en el lienzo para que n8n
 // (executionOrder v1: ramas de arriba a abajo) envie el correo antes de responder.
@@ -26,6 +27,15 @@ const webhook = (id, webhookId, name, path, pos) => ({
 const ES_WEB = "$('Webhook pagina web').isExecuted";
 const ES_PRUEBA = "$('Webhook probar correo').isExecuted";
 // Respuesta del webhook de prueba: si se envio el correo (o por que no) y el parte.
+// Nodo IF de n8n con una condicion booleana o de texto sobre el item.
+const condicion = (nodeId, id, name, leftValue, operator, rightValue, pos) => ({
+  parameters: {
+    conditions: {
+      options: { caseSensitive: true, leftValue: '', typeValidation: 'strict', version: 2 },
+      conditions: [{ id, leftValue, rightValue, operator }],
+      combinator: 'and' },
+    options: {} },
+  id: nodeId, name, type: 'n8n-nodes-base.if', typeVersion: 2.2, position: pos });
 const RESPUESTA_PRUEBA = `{ correo: $('Enviar correo').isExecuted ? 'enviado a ' + $('Preparar correo').first().json.para : (!$('Configuracion').first().json.correo.permitirPrueba ? 'no enviado: el webhook de prueba está desactivado (PERMITIR_PRUEBA_CORREO)' : $json.sinDatos ? 'no enviado: no hay datos del tiempo' : 'no enviado: falta CORREO_DESTINO'), ver_correos: 'http://localhost:8025 (si usas Mailpit)', parte: $json.parte }`;
 
 const wf = {
@@ -53,14 +63,10 @@ const wf = {
     // Si falla (API caida y sin datos guardados), sigue con { error } para que "Generar respuesta" muestre un aviso.
     code('a4', 'Generar parte', 'generar_parte.js', [780, 300], { onError: 'continueRegularOutput' }),
     code('i1', 'Preparar IA', 'preparar_ia.js', [1040, 300]),
-    { parameters: {
-        conditions: {
-          options: { caseSensitive: true, leftValue: '', typeValidation: 'strict', version: 2 },
-          conditions: [{ id: '7d1f3a52-9c4e-4b8a-a6f2-1e0d5c3b9a71', leftValue: '={{ $json.llamar }}', rightValue: '',
-            operator: { type: 'boolean', operation: 'true', singleValue: true } }],
-          combinator: 'and' },
-        options: {} },
-      id: 'i2', name: '¿Llamar a Claude?', type: 'n8n-nodes-base.if', typeVersion: 2.2, position: [1300, 300] },
+    condicion('i2', '7d1f3a52-9c4e-4b8a-a6f2-1e0d5c3b9a71', '¿Llamar a la IA?', '={{ $json.llamar }}',
+      { type: 'boolean', operation: 'true', singleValue: true }, '', [1300, 300]),
+    condicion('i5', '4e2b8c61-0f3d-4a97-b5c8-2d9e1a7f6b40', '¿Claude u Ollama?', '={{ $json.proveedor }}',
+      { type: 'string', operation: 'equals' }, 'anthropic', [1560, 200]),
     { parameters: {
         method: 'POST', url: 'https://api.anthropic.com/v1/messages',
         authentication: 'predefinedCredentialType', nodeCredentialType: 'anthropicApi',
@@ -72,25 +78,32 @@ const wf = {
         // 30 s y un solo intento: el resumen es opcional y no debe hacer esperar a la pagina. Los fallos no
         // se guardan, asi que la siguiente visita lo vuelve a intentar.
         options: { timeout: 30000 } },
-      id: 'i3', name: 'Claude API', type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, position: [1560, 200],
+      id: 'i3', name: 'Claude API', type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, position: [1820, 100],
       credentials: { anthropicApi: { id: 'AnthropicParte01', name: 'Anthropic parte de nieve' } },
       // Si la API falla o tarda mas de 30 s, sigue con { error } y "Validar IA" deja el parte sin resumen.
       onError: 'continueRegularOutput' },
-    code('i4', 'Validar IA', 'validar_ia.js', [1820, 300]),
-    code('b4', 'Generar respuesta', 'generar_respuesta.js', [2080, 300]),
+    { parameters: {
+        method: 'POST', url: '={{ $json.url }}',
+        sendBody: true, specifyBody: 'json', jsonBody: '={{ JSON.stringify($json.peticion) }}',
+        // Un modelo local sin tarjeta grafica tarda: hasta 3 minutos (la primera vez lo carga en memoria).
+        options: { timeout: 180000 } },
+      id: 'i6', name: 'Ollama local', type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, position: [1820, 300],
+      onError: 'continueRegularOutput' },
+    code('i4', 'Validar IA', 'validar_ia.js', [2080, 300]),
+    code('b4', 'Generar respuesta', 'generar_respuesta.js', [2340, 300]),
     { parameters: {
         respondWith: 'text',
         responseBody: `={{ ${ES_WEB} ? $json.html : JSON.stringify(${ES_PRUEBA} ? ${RESPUESTA_PRUEBA} : $json.parte, null, 2) }}`,
         options: {
           responseCode: '={{ $json.sinDatos ? 503 : 200 }}',
           responseHeaders: { entries: [{ name: 'Content-Type', value: `={{ ${ES_WEB} ? 'text/html; charset=utf-8' : 'application/json; charset=utf-8' }}` }] } } },
-      id: 'b5', name: 'Responder', type: 'n8n-nodes-base.respondToWebhook', typeVersion: 1.1, position: [2340, 400] },
-    code('m1', 'Preparar correo', 'preparar_correo.js', [2340, 200]),
+      id: 'b5', name: 'Responder', type: 'n8n-nodes-base.respondToWebhook', typeVersion: 1.1, position: [2600, 400] },
+    code('m1', 'Preparar correo', 'preparar_correo.js', [2600, 200]),
     { parameters: {
         fromEmail: '={{ $json.de }}', toEmail: '={{ $json.para }}', subject: '={{ $json.asunto }}',
         emailFormat: 'both', text: '={{ $json.texto }}', html: '={{ $json.html }}',
         options: { appendAttribution: false } },
-      id: 'm2', name: 'Enviar correo', type: 'n8n-nodes-base.emailSend', typeVersion: 2.1, position: [2600, 200],
+      id: 'm2', name: 'Enviar correo', type: 'n8n-nodes-base.emailSend', typeVersion: 2.1, position: [2860, 200],
       credentials: { smtp: { id: 'SmtpParteNieve01', name: 'SMTP parte de nieve' } } },
   ],
   connections: {
@@ -101,11 +114,15 @@ const wf = {
     'Configuracion': { main: [[{ node: 'Open-Meteo API', type: 'main', index: 0 }]] },
     'Open-Meteo API': { main: [[{ node: 'Generar parte', type: 'main', index: 0 }]] },
     'Generar parte': { main: [[{ node: 'Preparar IA', type: 'main', index: 0 }]] },
-    'Preparar IA': { main: [[{ node: '¿Llamar a Claude?', type: 'main', index: 0 }]] },
-    '¿Llamar a Claude?': { main: [
-      [{ node: 'Claude API', type: 'main', index: 0 }],
+    'Preparar IA': { main: [[{ node: '¿Llamar a la IA?', type: 'main', index: 0 }]] },
+    '¿Llamar a la IA?': { main: [
+      [{ node: '¿Claude u Ollama?', type: 'main', index: 0 }],
       [{ node: 'Validar IA', type: 'main', index: 0 }] ] },
+    '¿Claude u Ollama?': { main: [
+      [{ node: 'Claude API', type: 'main', index: 0 }],
+      [{ node: 'Ollama local', type: 'main', index: 0 }] ] },
     'Claude API': { main: [[{ node: 'Validar IA', type: 'main', index: 0 }]] },
+    'Ollama local': { main: [[{ node: 'Validar IA', type: 'main', index: 0 }]] },
     'Validar IA': { main: [[{ node: 'Generar respuesta', type: 'main', index: 0 }]] },
     'Generar respuesta': { main: [[{ node: 'Responder', type: 'main', index: 0 }, { node: 'Preparar correo', type: 'main', index: 0 }]] },
     'Preparar correo': { main: [[{ node: 'Enviar correo', type: 'main', index: 0 }]] },

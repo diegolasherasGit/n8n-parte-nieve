@@ -75,7 +75,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Nodo \"Configuracion\" (Code, Run Once for All Items)\n// Lee la configuracion de variables de entorno (docker-compose.yml); si no estan, usa los valores por defecto.\n// Requiere N8N_BLOCK_ENV_ACCESS_IN_NODE=false; si n8n bloquea el acceso, se usan los valores por defecto.\nlet env = {};\ntry { env = $env || {}; } catch (e) { env = {}; }\n\nconst POR_DEFECTO = {\n  ESTACION: 'Formigal-Panticosa',\n  LATITUD: 42.7656,\n  LONGITUD: -0.3694,\n  ALTITUD: 1800,\n  UMBRAL_NIEVE_CM: 10,\n  UMBRAL_RACHA_KMH: 70,\n  UMBRAL_FRIO_C: -10,\n};\n\nfunction numero(nombre) {\n  const valor = env[nombre];\n  if (valor === undefined || valor === '') return POR_DEFECTO[nombre];\n  const n = Number(valor);\n  if (!Number.isFinite(n)) throw new Error(`La variable ${nombre} debe ser un número y vale \"${valor}\"`);\n  return n;\n}\n\nreturn [{\n  json: {\n    estacion: env.ESTACION || POR_DEFECTO.ESTACION,\n    latitud: numero('LATITUD'),\n    longitud: numero('LONGITUD'),\n    altitud: numero('ALTITUD'),\n    umbrales: {\n      nieve_cm: numero('UMBRAL_NIEVE_CM'),\n      racha_kmh: numero('UMBRAL_RACHA_KMH'),\n      frio_c: numero('UMBRAL_FRIO_C'),\n    },\n    // Aviso por correo: si no hay destinatario, no se envía nada. El remitente por defecto es el destinatario.\n    correo: {\n      destino: (env.CORREO_DESTINO || '').trim(),\n      remitente: (env.CORREO_REMITENTE || env.CORREO_DESTINO || '').trim(),\n      // El webhook \"probar correo\" no pide contraseña: solo funciona si se activa a propósito.\n      permitirPrueba: env.PERMITIR_PRUEBA_CORREO === 'true',\n    },\n    // Resumen redactado con IA. IA_ACTIVA solo dice si hay clave; la clave la tiene únicamente\n    // la credencial de n8n (la crea n8n-init), nunca este nodo.\n    ia: {\n      activa: env.IA_ACTIVA === 'true',\n      modelo: env.IA_MODELO || 'claude-opus-5-5',\n    },\n  },\n}];\n"
+        "jsCode": "// Nodo \"Configuracion\" (Code, Run Once for All Items)\n// Lee la configuracion de variables de entorno (docker-compose.yml); si no estan, usa los valores por defecto.\n// Requiere N8N_BLOCK_ENV_ACCESS_IN_NODE=false; si n8n bloquea el acceso, se usan los valores por defecto.\nlet env = {};\ntry { env = $env || {}; } catch (e) { env = {}; }\n\nconst POR_DEFECTO = {\n  ESTACION: 'Formigal-Panticosa',\n  LATITUD: 42.7656,\n  LONGITUD: -0.3694,\n  ALTITUD: 1800,\n  UMBRAL_NIEVE_CM: 10,\n  UMBRAL_RACHA_KMH: 70,\n  UMBRAL_FRIO_C: -10,\n};\n\nconst PROVEEDORES_IA = ['anthropic', 'ollama'];\nconst proveedorIa = (env.IA_PROVEEDOR || 'anthropic').trim();\nif (!PROVEEDORES_IA.includes(proveedorIa)) {\n  throw new Error(`La variable IA_PROVEEDOR debe ser \"anthropic\" u \"ollama\" y vale \"${proveedorIa}\"`);\n}\n\nfunction numero(nombre) {\n  const valor = env[nombre];\n  if (valor === undefined || valor === '') return POR_DEFECTO[nombre];\n  const n = Number(valor);\n  if (!Number.isFinite(n)) throw new Error(`La variable ${nombre} debe ser un número y vale \"${valor}\"`);\n  return n;\n}\n\nreturn [{\n  json: {\n    estacion: env.ESTACION || POR_DEFECTO.ESTACION,\n    latitud: numero('LATITUD'),\n    longitud: numero('LONGITUD'),\n    altitud: numero('ALTITUD'),\n    umbrales: {\n      nieve_cm: numero('UMBRAL_NIEVE_CM'),\n      racha_kmh: numero('UMBRAL_RACHA_KMH'),\n      frio_c: numero('UMBRAL_FRIO_C'),\n    },\n    // Aviso por correo: si no hay destinatario, no se envía nada. El remitente por defecto es el destinatario.\n    correo: {\n      destino: (env.CORREO_DESTINO || '').trim(),\n      remitente: (env.CORREO_REMITENTE || env.CORREO_DESTINO || '').trim(),\n      // El webhook \"probar correo\" no pide contraseña: solo funciona si se activa a propósito.\n      permitirPrueba: env.PERMITIR_PRUEBA_CORREO === 'true',\n    },\n    // Resumen redactado con IA, con dos proveedores:\n    //   anthropic: API de Claude. ANTHROPIC_CONFIGURADA solo dice si hay clave; la clave la tiene\n    //              únicamente la credencial de n8n (la crea n8n-init), nunca este nodo.\n    //   ollama:    modelo local y gratuito (perfil \"ia-local\" de docker-compose), sin clave.\n    ia: {\n      proveedor: proveedorIa,\n      activa: proveedorIa === 'ollama' || env.ANTHROPIC_CONFIGURADA === 'true',\n      modelo: proveedorIa === 'ollama' ? (env.OLLAMA_MODELO || 'qwen2.5:3b') : (env.IA_MODELO || 'claude-opus-5-5'),\n      urlOllama: env.OLLAMA_URL || 'http://ollama:11434',\n    },\n  },\n}];\n"
       },
       "id": "c1",
       "name": "Configuracion",
@@ -151,7 +151,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Nodo \"Preparar IA\" (Code, Run Once for All Items)\n// Decide si hay que pedir a Claude que redacte el parte y, si hace falta, prepara la petición.\n//   llamar = true  -> el nodo \"Claude API\" hace la petición y \"Validar IA\" comprueba la respuesta.\n//   llamar = false -> no hay clave, no hay parte, o ya hay un texto guardado para estos mismos datos.\n// La clave nunca pasa por aquí: la credencial \"Anthropic parte de nieve\" la crea n8n-init y solo la\n// usa el nodo HTTP. Este nodo solo sabe si hay clave (IA_ACTIVA).\nconst cfg = $('Configuracion').first().json;\nconst parte = $input.first().json;\nconst memoria = $getWorkflowStaticData('global');\n\nconst salida = (extra) => [{ json: { parte, llamar: false, ...extra } }];\n\nif (parte.error || !Array.isArray(parte.dias)) return salida({ ia: null });\nif (!cfg.ia.activa) return salida({ ia: { disponible: false, motivo: 'no hay clave de la API de Anthropic (ANTHROPIC_API_KEY)' } });\nif (parte.dias.length === 0) return salida({ ia: { disponible: false, motivo: 'no hay días de previsión que resumir' } });\n\n// Los datos que ve el modelo. Si no cambian, se reutiliza el texto guardado (sin coste ni espera).\nconst DIAS_SEMANA = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];\nconst datos = {\n  estacion: parte.estacion,\n  umbrales: cfg.umbrales,\n  hay_alertas: parte.hayAlertas,\n  dias: parte.dias.map(d => ({\n    fecha: d.fecha,\n    dia_semana: DIAS_SEMANA[new Date(`${d.fecha}T12:00:00Z`).getUTCDay()],\n    temperatura_min_c: d.tmin,\n    temperatura_max_c: d.tmax,\n    nieve_cm: d.nieve_cm,\n    rachas_kmh: d.racha_kmh,\n    alertas: d.alertas,\n  })),\n};\nconst clave = JSON.stringify({ modelo: cfg.ia.modelo, datos });\nif (memoria.ia && memoria.ia.clave === clave) {\n  return salida({ ia: { ...memoria.ia.resultado, guardado: true } });\n}\n\nconst SISTEMA = `Eres el redactor del parte de nieve de una estación de esquí. Recibes la previsión de los próximos días ya calculada, en JSON, con las alertas que ha detectado el sistema. Escribe en español, con tono claro y profesional, para el equipo de operaciones y para los esquiadores.\n\nReglas:\n- Usa solo los datos recibidos. No escribas ninguna cifra (temperaturas, centímetros, km/h, horas, porcentajes) que no aparezca en el JSON.\n- Las alertas las decide el sistema, no tú: si las hay, menciónalas todas; no añadas alertas nuevas.\n- titular: una sola frase, de menos de 100 caracteres.\n- resumen: 2 o 3 frases sobre los próximos días.\n- recomendaciones: entre 1 y 3 consejos prácticos y concretos.\n- nivel: \"tranquilo\" si no hay ninguna alerta; \"precaucion\" si hay alguna; \"peligro\" si hay viento que puede cerrar remontes o varias alertas el mismo día.`;\n\nconst ESQUEMA = {\n  type: 'object',\n  additionalProperties: false,\n  required: ['titular', 'resumen', 'nivel', 'recomendaciones'],\n  properties: {\n    titular: { type: 'string', description: 'Una frase de menos de 100 caracteres' },\n    resumen: { type: 'string', description: '2 o 3 frases sobre los próximos días' },\n    nivel: { type: 'string', enum: ['tranquilo', 'precaucion', 'peligro'] },\n    recomendaciones: { type: 'array', items: { type: 'string' }, description: 'Entre 1 y 3 consejos' },\n  },\n};\n\nconst peticion = {\n  model: cfg.ia.modelo,\n  max_tokens: 8000,\n  // Tarea corta y con los datos ya calculados: esfuerzo bajo es suficiente y más rápido.\n  output_config: { effort: 'low', format: { type: 'json_schema', schema: ESQUEMA } },\n  // Si el modelo rechazara la petición, la API la repite con el modelo de respaldo recomendado.\n  fallbacks: 'default',\n  system: SISTEMA,\n  messages: [{ role: 'user', content: JSON.stringify(datos, null, 2) }],\n};\n\nreturn [{ json: { parte, llamar: true, clave, datos, peticion } }];\n"
+        "jsCode": "// Nodo \"Preparar IA\" (Code, Run Once for All Items)\n// Decide si hay que pedir a la IA que redacte el parte y, si hace falta, prepara la petición.\n//   llamar = true  -> \"Claude API\" u \"Ollama local\" (según el proveedor) hace la petición y\n//                     \"Validar IA\" comprueba la respuesta.\n//   llamar = false -> no hay clave, no hay parte, o ya hay un texto guardado para estos mismos datos.\n// Mismas instrucciones y mismo esquema para los dos proveedores; solo cambia el formato de la petición.\n// La clave de Anthropic nunca pasa por aquí: la tiene la credencial que crea n8n-init.\nconst cfg = $('Configuracion').first().json;\nconst parte = $input.first().json;\nconst memoria = $getWorkflowStaticData('global');\n\nconst salida = (extra) => [{ json: { parte, llamar: false, ...extra } }];\n\nif (parte.error || !Array.isArray(parte.dias)) return salida({ ia: null });\nif (!cfg.ia.activa) return salida({ ia: { disponible: false, motivo: 'no hay clave de la API de Anthropic (ANTHROPIC_API_KEY)' } });\nconst proveedor = cfg.ia.proveedor;\nif (parte.dias.length === 0) return salida({ ia: { disponible: false, motivo: 'no hay días de previsión que resumir' } });\n\n// Los datos que ve el modelo.\nconst DIAS_SEMANA = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];\nconst datos = {\n  estacion: parte.estacion,\n  umbrales: cfg.umbrales,\n  hay_alertas: parte.hayAlertas,\n  dias: parte.dias.map(d => ({\n    fecha: d.fecha,\n    dia_semana: DIAS_SEMANA[new Date(`${d.fecha}T12:00:00Z`).getUTCDay()],\n    temperatura_min_c: d.tmin,\n    temperatura_max_c: d.tmax,\n    nieve_cm: d.nieve_cm,\n    rachas_kmh: d.racha_kmh,\n    alertas: d.alertas,\n  })),\n};\nconst SISTEMA = `Eres el redactor del parte de nieve de una estación de esquí. Recibes la previsión de los próximos días ya calculada, en JSON, con las alertas que ha detectado el sistema. Escribe en español, con tono claro y profesional, para el equipo de operaciones y para los esquiadores.\n\nReglas:\n- Usa solo los datos recibidos. No escribas ninguna cifra (temperaturas, centímetros, km/h, horas, porcentajes) que no aparezca en el JSON.\n- Habla solo de los días que vienen en el JSON (nombrándolos por su día de la semana), no de \"la semana\" ni de otros días.\n- No menciones nada que no esté en los datos: ni sol, nubes, lluvia, visibilidad o estado de las pistas, ni si los remontes están abiertos.\n- Las alertas las decide el sistema, no tú: si las hay, menciónalas todas; no añadas alertas nuevas.\n- titular: una sola frase, de menos de 100 caracteres.\n- resumen: 2 o 3 frases sobre los próximos días.\n- recomendaciones: entre 1 y 3 consejos prácticos y concretos.\n- nivel: \"tranquilo\" si no hay ninguna alerta; \"precaucion\" si hay alguna; \"peligro\" si hay viento que puede cerrar remontes o varias alertas el mismo día.`;\n\nconst ESQUEMA = {\n  type: 'object',\n  additionalProperties: false,\n  required: ['titular', 'resumen', 'nivel', 'recomendaciones'],\n  properties: {\n    titular: { type: 'string', description: 'Una frase de menos de 100 caracteres' },\n    resumen: { type: 'string', description: '2 o 3 frases sobre los próximos días' },\n    nivel: { type: 'string', enum: ['tranquilo', 'precaucion', 'peligro'] },\n    recomendaciones: { type: 'array', items: { type: 'string' }, description: 'Entre 1 y 3 consejos' },\n  },\n};\n\n// Si no cambian los datos, el modelo ni las instrucciones, se reutiliza el texto guardado (sin coste ni espera).\nconst clave = JSON.stringify({ proveedor, modelo: cfg.ia.modelo, sistema: SISTEMA, esquema: ESQUEMA, datos });\nif (memoria.ia && memoria.ia.clave === clave) {\n  return salida({ ia: { ...memoria.ia.resultado, guardado: true } });\n}\n\nconst usuario = JSON.stringify(datos, null, 2);\n\n// Ollama (modelo local): \"format\" con el esquema obliga a responder con ese JSON.\nif (proveedor === 'ollama') {\n  const peticion = {\n    model: cfg.ia.modelo,\n    stream: false,\n    format: ESQUEMA,\n    options: { temperature: 0.2 },\n    messages: [{ role: 'system', content: SISTEMA }, { role: 'user', content: usuario }],\n  };\n  return [{ json: { parte, llamar: true, proveedor, clave, datos, peticion, url: `${cfg.ia.urlOllama}/api/chat` } }];\n}\n\n// Anthropic (Claude): salida estructurada con output_config.format.\nconst peticion = {\n  model: cfg.ia.modelo,\n  max_tokens: 8000,\n  // Tarea corta y con los datos ya calculados: esfuerzo bajo es suficiente y más rápido.\n  output_config: { effort: 'low', format: { type: 'json_schema', schema: ESQUEMA } },\n  // Si el modelo rechazara la petición, la API la repite con el modelo de respaldo recomendado.\n  fallbacks: 'default',\n  system: SISTEMA,\n  messages: [{ role: 'user', content: usuario }],\n};\n\nreturn [{ json: { parte, llamar: true, proveedor, clave, datos, peticion } }];\n"
       },
       "id": "i1",
       "name": "Preparar IA",
@@ -188,12 +188,45 @@
         "options": {}
       },
       "id": "i2",
-      "name": "¿Llamar a Claude?",
+      "name": "¿Llamar a la IA?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
         1300,
         300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "4e2b8c61-0f3d-4a97-b5c8-2d9e1a7f6b40",
+              "leftValue": "={{ $json.proveedor }}",
+              "rightValue": "anthropic",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "i5",
+      "name": "¿Claude u Ollama?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1560,
+        200
       ]
     },
     {
@@ -227,8 +260,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1560,
-        200
+        1820,
+        100
       ],
       "credentials": {
         "anthropicApi": {
@@ -240,27 +273,48 @@
     },
     {
       "parameters": {
-        "jsCode": "// Nodo \"Validar IA\" (Code, Run Once for All Items)\n// Comprueba la respuesta de Claude antes de usarla. Si algo no cuadra, el parte sale igual, sin el\n// resumen de IA y con el motivo: la IA nunca impide que se publique el parte numérico.\n// Le llega la salida de \"Claude API\" (si se llamó) o la de \"Preparar IA\" (si no hacía falta llamar).\nconst prep = $('Preparar IA').first().json;\nconst memoria = $getWorkflowStaticData('global');\nconst parte = prep.parte;\n\nconst con = (ia) => [{ json: ia ? { ...parte, ia } : parte }];\nconst noDisponible = (motivo) => con({ disponible: false, motivo });\n\nif (!prep.llamar) return con(prep.ia);\n\nconst r = $input.first().json;\n\n// 1. La llamada\nif (r.error) {\n  // n8n guarda el código HTTP en error.cause.message (\"401 - {...}\") o en error.message.\n  const e = typeof r.error === 'string' ? { message: r.error } : r.error;\n  const textos = [e.cause && e.cause.message, e.httpCode, e.message].filter(Boolean).map(String);\n  const http = textos.map(t => (t.match(/^(\\d{3})\\b/) || [])[1]).find(Boolean);\n  const MOTIVOS = { 401: 'la clave de la API no es válida', 403: 'la clave no tiene permiso para este modelo',\n    429: 'se ha superado el límite de uso de la API o no queda crédito', 529: 'la API está saturada' };\n  const motivo = MOTIVOS[http] || (http >= 500 ? 'la API de Anthropic no está disponible' : 'la API no respondió correctamente');\n  return noDisponible(`${motivo}${http ? ` (HTTP ${http})` : ''}`);\n}\nif (r.stop_reason === 'refusal') return noDisponible('el modelo rechazó la petición');\nif (r.stop_reason === 'max_tokens') return noDisponible('la respuesta llegó cortada (max_tokens)');\nif (r.stop_reason !== 'end_turn') return noDisponible(`respuesta inesperada de la API (stop_reason: ${r.stop_reason})`);\n\n// 2. El formato: el texto debe ser el JSON del esquema\nconst texto = (Array.isArray(r.content) ? r.content : []).filter(b => b.type === 'text').map(b => b.text).join('');\nlet out;\ntry { out = JSON.parse(texto); } catch (e) { return noDisponible('la respuesta no es un JSON válido'); }\n\nconst errores = [];\nconst esTexto = (v, max) => typeof v === 'string' && v.trim().length > 0 && v.length <= max;\nif (!out || typeof out !== 'object' || Array.isArray(out)) errores.push('no es un objeto');\nelse {\n  if (!esTexto(out.titular, 120)) errores.push('titular vacío o demasiado largo');\n  if (!esTexto(out.resumen, 600)) errores.push('resumen vacío o demasiado largo');\n  if (!['tranquilo', 'precaucion', 'peligro'].includes(out.nivel)) errores.push('nivel desconocido');\n  if (!Array.isArray(out.recomendaciones) || out.recomendaciones.length < 1 || out.recomendaciones.length > 3 ||\n      !out.recomendaciones.every(x => esTexto(x, 200))) errores.push('recomendaciones no válidas');\n  const extra = Object.keys(out).filter(k => !['titular', 'resumen', 'nivel', 'recomendaciones'].includes(k));\n  if (extra.length) errores.push(`campos inesperados: ${extra.join(', ')}`);\n}\nif (errores.length) return noDisponible(`la respuesta no cumple el formato (${errores.join('; ')})`);\n\n// 3. El contenido: coherente con los datos calculados por el sistema\nif (parte.hayAlertas && out.nivel === 'tranquilo') return noDisponible('el texto dice \"tranquilo\" pero hay alertas');\nif (!parte.hayAlertas && out.nivel !== 'tranquilo') return noDisponible('el texto avisa de un peligro, pero no hay alertas');\n\n// Ninguna cifra inventada: cada número del texto tiene que salir de los datos (valores, umbrales o días).\nconst permitidos = [];\nfor (const d of parte.dias) {\n  for (const v of [d.tmin, d.tmax, d.nieve_cm, d.racha_kmh]) permitidos.push(v, Math.abs(v), Math.round(v), Math.abs(Math.round(v)));\n  permitidos.push(Number(d.fecha.slice(8, 10)));\n}\nfor (const v of Object.values(prep.datos.umbrales)) permitidos.push(v, Math.abs(v));\nconst todoElTexto = [out.titular, out.resumen, ...out.recomendaciones].join(' ');\nconst inventados = (todoElTexto.match(/\\d+(?:[.,]\\d+)?/g) || [])\n  .map(s => Number(s.replace(',', '.')))\n  .filter(n => !permitidos.some(p => Math.abs(p - n) < 0.051));\nif (inventados.length) return noDisponible(`el texto incluye cifras que no están en los datos (${[...new Set(inventados)].join(', ')})`);\n\n// Todo correcto: se guarda para no volver a pedirlo mientras los datos no cambien.\nconst ia = {\n  disponible: true,\n  titular: out.titular.trim(),\n  resumen: out.resumen.trim(),\n  nivel: out.nivel,\n  recomendaciones: out.recomendaciones.map(x => x.trim()),\n  modelo: r.model,\n  generado: new Date().toISOString(),\n};\nmemoria.ia = { clave: prep.clave, resultado: ia };\nreturn con(ia);\n"
+        "method": "POST",
+        "url": "={{ $json.url }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.peticion) }}",
+        "options": {
+          "timeout": 180000
+        }
+      },
+      "id": "i6",
+      "name": "Ollama local",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1820,
+        300
+      ],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Nodo \"Validar IA\" (Code, Run Once for All Items)\n// Comprueba la respuesta de la IA (Claude u Ollama) antes de usarla. Si algo no cuadra, el parte sale igual, sin el\n// resumen de IA y con el motivo: la IA nunca impide que se publique el parte numérico.\n// Le llega la salida de \"Claude API\" u \"Ollama local\" (si se llamó) o la de \"Preparar IA\" (si no hacía falta).\n// Las comprobaciones de formato y contenido son las mismas para los dos proveedores.\nconst prep = $('Preparar IA').first().json;\nconst memoria = $getWorkflowStaticData('global');\nconst parte = prep.parte;\n\nconst con = (ia) => [{ json: ia ? { ...parte, ia } : parte }];\nconst noDisponible = (motivo) => con({ disponible: false, motivo });\n\nif (!prep.llamar) return con(prep.ia);\n\nconst r = $input.first().json;\nconst ollama = prep.proveedor === 'ollama';\nconst QUIEN = ollama ? 'Ollama' : 'la API de Anthropic';\n\n// 1. La llamada\nif (r.error) {\n  // n8n guarda el código HTTP en error.cause.message (\"401 - {...}\") o en error.message.\n  const e = typeof r.error === 'string' ? { message: r.error } : r.error;\n  const textos = [e.cause && e.cause.message, e.cause && e.cause.code, e.httpCode, e.message, e.description].filter(Boolean).map(String);\n  const http = textos.map(t => (t.match(/^(\\d{3})\\b/) || [])[1]).find(Boolean);\n  const todo = textos.join(' ');\n  if (/ECONNREFUSED|ENOTFOUND|EAI_AGAIN/.test(todo)) {\n    return noDisponible(ollama ? 'no se pudo conectar con Ollama (¿está arrancado el perfil ia-local?)' : 'no se pudo conectar con la API de Anthropic');\n  }\n  if (!http && /timeout|ETIMEDOUT|ECONNABORTED/i.test(todo)) return noDisponible(`${QUIEN} tardó demasiado en responder`);\n  const MOTIVOS = ollama\n    ? { 404: 'el modelo no está descargado en Ollama' }\n    : { 401: 'la clave de la API no es válida', 403: 'la clave no tiene permiso para este modelo',\n        429: 'se ha superado el límite de uso de la API o no queda crédito', 529: 'la API está saturada' };\n  const motivo = MOTIVOS[http] || (http >= 500 ? `${QUIEN} no está disponible` : `${QUIEN} no respondió correctamente`);\n  return noDisponible(`${motivo}${http ? ` (HTTP ${http})` : ''}`);\n}\nlet texto;\nif (ollama) {\n  if (r.done_reason === 'length') return noDisponible('la respuesta llegó cortada (límite de longitud)');\n  if (!r.message || typeof r.message.content !== 'string') return noDisponible('respuesta inesperada de Ollama');\n  texto = r.message.content;\n} else {\n  if (r.stop_reason === 'refusal') return noDisponible('el modelo rechazó la petición');\n  if (r.stop_reason === 'max_tokens') return noDisponible('la respuesta llegó cortada (max_tokens)');\n  if (r.stop_reason !== 'end_turn') return noDisponible(`respuesta inesperada de la API (stop_reason: ${r.stop_reason})`);\n  texto = (Array.isArray(r.content) ? r.content : []).filter(b => b.type === 'text').map(b => b.text).join('');\n}\n\n// 2. El formato: el texto debe ser el JSON del esquema\nlet out;\ntry { out = JSON.parse(texto); } catch (e) { return noDisponible('la respuesta no es un JSON válido'); }\n\nconst errores = [];\nconst esTexto = (v, max) => typeof v === 'string' && v.trim().length > 0 && v.length <= max;\nif (!out || typeof out !== 'object' || Array.isArray(out)) errores.push('no es un objeto');\nelse {\n  if (!esTexto(out.titular, 120)) errores.push('titular vacío o demasiado largo');\n  if (!esTexto(out.resumen, 600)) errores.push('resumen vacío o demasiado largo');\n  if (!['tranquilo', 'precaucion', 'peligro'].includes(out.nivel)) errores.push('nivel desconocido');\n  if (!Array.isArray(out.recomendaciones) || out.recomendaciones.length < 1 || out.recomendaciones.length > 3 ||\n      !out.recomendaciones.every(x => esTexto(x, 200))) errores.push('recomendaciones no válidas');\n  const extra = Object.keys(out).filter(k => !['titular', 'resumen', 'nivel', 'recomendaciones'].includes(k));\n  if (extra.length) errores.push(`campos inesperados: ${extra.join(', ')}`);\n}\nif (errores.length) return noDisponible(`la respuesta no cumple el formato (${errores.join('; ')})`);\n\n// 3. El contenido: coherente con los datos calculados por el sistema\nif (parte.hayAlertas && out.nivel === 'tranquilo') return noDisponible('el texto dice \"tranquilo\" pero hay alertas');\nif (!parte.hayAlertas && out.nivel !== 'tranquilo') return noDisponible('el texto avisa de un peligro, pero no hay alertas');\n\n// Ninguna cifra inventada: cada número del texto tiene que salir de los datos (valores, umbrales o días).\nconst permitidos = [];\nfor (const d of parte.dias) {\n  for (const v of [d.tmin, d.tmax, d.nieve_cm, d.racha_kmh]) permitidos.push(v, Math.abs(v), Math.round(v), Math.abs(Math.round(v)));\n  permitidos.push(Number(d.fecha.slice(8, 10)));\n}\nfor (const v of Object.values(prep.datos.umbrales)) permitidos.push(v, Math.abs(v));\nconst todoElTexto = [out.titular, out.resumen, ...out.recomendaciones].join(' ');\nconst inventados = (todoElTexto.match(/\\d+(?:[.,]\\d+)?/g) || [])\n  .map(s => Number(s.replace(',', '.')))\n  .filter(n => !permitidos.some(p => Math.abs(p - n) < 0.051));\nif (inventados.length) return noDisponible(`el texto incluye cifras que no están en los datos (${[...new Set(inventados)].join(', ')})`);\n\n// Todo correcto: se guarda para no volver a pedirlo mientras los datos no cambien.\nconst ia = {\n  disponible: true,\n  titular: out.titular.trim(),\n  resumen: out.resumen.trim(),\n  nivel: out.nivel,\n  recomendaciones: out.recomendaciones.map(x => x.trim()),\n  modelo: r.model,\n  proveedor: prep.proveedor,\n  generado: new Date().toISOString(),\n};\nmemoria.ia = { clave: prep.clave, resultado: ia };\nreturn con(ia);\n"
       },
       "id": "i4",
       "name": "Validar IA",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1820,
+        2080,
         300
       ]
     },
     {
       "parameters": {
-        "jsCode": "// Nodo \"Generar respuesta\" (Code, Run Once for All Items)\n// Prepara las dos respuestas: el parte en JSON y la página web. \"Responder\" elige cuál enviar según el webhook.\n// Si hay resumen de IA (ya validado por \"Validar IA\"), va arriba; las tarjetas son siempre los datos del sistema.\nconst p = $input.first().json;\nconst esc = s => String(s).replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst ZONA = 'Europe/Madrid';\nconst fechaHora = iso => {\n  const t = new Date(iso);\n  return isNaN(t) ? String(iso) : t.toLocaleString('es-ES', { timeZone: ZONA, day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });\n};\n// Las fechas del parte son días (AAAA-MM-DD): se leen a mediodía UTC para que la zona horaria no cambie el día.\nconst dia = f => {\n  const t = new Date(`${f}T12:00:00Z`);\n  return isNaN(t) ? String(f) : t.toLocaleDateString('es-ES', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'short' });\n};\n\n// Si \"Generar parte\" falló (onError: continuar), llega { error } en vez del parte: aviso y código 503.\nif (p.error || !Array.isArray(p.dias)) {\n  const detalle = String(p.error || 'respuesta inesperada').replace(/\\s*\\[line \\d+\\]$/, '');\n  const html = `<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Parte de nieve - sin datos</title>\n<style>body{font-family:system-ui,sans-serif;background:#eef3f8;margin:0;padding:24px;color:#1b2a3a}\n.aviso{background:#fff;border-radius:12px;padding:20px;border-top:6px solid #e67e22;max-width:640px}</style></head><body>\n<div class=\"aviso\"><h1>Parte de nieve no disponible</h1>\n<p>No se ha podido obtener la previsión y todavía no hay datos guardados. Vuelve a intentarlo en unos minutos.</p>\n<p class=\"sub\">Detalle: ${esc(detalle)}</p></div>\n</body></html>`;\n  return [{ json: { html, parte: { error: detalle }, sinDatos: true } }];\n}\n\nconst NIVELES = { tranquilo: 'Tranquilo', precaucion: 'Precaución', peligro: 'Peligro' };\nconst ia = p.ia;\nconst bloqueIa = !ia ? '' : ia.disponible ? `\n<div class=\"ia ${esc(ia.nivel)}\">\n  <div class=\"ia-cab\">Resumen redactado con IA &middot; <b>${esc(NIVELES[ia.nivel] || ia.nivel)}</b></div>\n  <h2>${esc(ia.titular)}</h2>\n  <p>${esc(ia.resumen)}</p>\n  <ul>${ia.recomendaciones.map(r => `<li>${esc(r)}</li>`).join('')}</ul>\n  <p class=\"ia-nota\">Redactado por ${esc(ia.modelo || 'Claude')} a partir de los datos de abajo y comprobado antes de publicarlo. Las cifras y las alertas son las de las tarjetas.</p>\n</div>` : `<p class=\"ia-no\">Resumen con IA no disponible: ${esc(ia.motivo)}. Los datos de abajo están completos.</p>`;\nconst tarjetas = p.dias.map(x => `\n  <div class=\"card ${x.alertas.length ? 'alerta' : 'ok'}\">\n    <h2>${esc(dia(x.fecha))}</h2>\n    <p class=\"temp\">${esc(x.tmin)}&deg; / ${esc(x.tmax)}&deg;C</p>\n    <p>Nieve: <b>${esc(x.nieve_cm)} cm</b></p>\n    <p>Rachas: <b>${esc(x.racha_kmh)} km/h</b></p>\n    ${x.alertas.length ? '<ul>' + x.alertas.map(a => '<li>' + esc(a) + '</li>').join('') + '</ul>' : '<p class=\"sin\">Sin alertas</p>'}\n  </div>`).join('');\nconst html = `<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Parte de nieve - ${esc(p.estacion)}</title>\n<style>\nbody{font-family:system-ui,sans-serif;background:#eef3f8;margin:0;padding:24px;color:#1b2a3a}\nh1{margin:0 0 4px} .sub{color:#5b6b7c;margin:0 0 20px}\n.estado{display:inline-block;padding:6px 14px;border-radius:20px;font-weight:600;margin-bottom:20px;color:#fff;background:${p.hayAlertas ? '#c0392b' : '#27ae60'}}\n.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}\n.card{background:#fff;border-radius:12px;padding:16px;box-shadow:0 2px 8px rgba(0,0,0,.08);border-top:6px solid #27ae60}\n.card.alerta{border-top-color:#c0392b}\n.card h2{margin:0 0 8px;font-size:1rem;color:#5b6b7c;text-transform:capitalize}\n.temp{font-size:1.6rem;font-weight:700;margin:4px 0 10px}\n.card p{margin:4px 0} .card ul{margin:8px 0 0;padding-left:18px;color:#c0392b;font-weight:600}\n.sin{color:#27ae60}\n.caducado{background:#fdebd0;border-left:6px solid #e67e22;padding:10px 14px;border-radius:8px;margin-bottom:20px}\n.ia{background:#fff;border-radius:12px;padding:16px 18px;margin-bottom:20px;box-shadow:0 2px 8px rgba(0,0,0,.08);border-left:6px solid #27ae60}\n.ia.precaucion{border-left-color:#e67e22} .ia.peligro{border-left-color:#c0392b}\n.ia h2{margin:4px 0 8px;font-size:1.25rem} .ia p{margin:6px 0} .ia ul{margin:8px 0;padding-left:20px}\n.ia-cab{color:#5b6b7c;font-size:.9rem} .ia-nota{color:#5b6b7c;font-size:.85rem}\n.ia-no{color:#5b6b7c;font-size:.9rem;margin:0 0 16px}\n</style></head><body>\n<h1>Parte de nieve - ${esc(p.estacion)}</h1>\n<p class=\"sub\">Datos: Open-Meteo &middot; ${esc(p.origen)} &middot; actualizado el ${esc(fechaHora(p.actualizado))}</p>\n<div class=\"estado\">${p.hayAlertas ? 'HAY ALERTAS' : 'SIN ALERTAS'}</div>\n${bloqueIa}\n${p.caducado ? '<div class=\"caducado\"><b>Atención:</b> estos datos tienen más de 24 horas y pueden no estar actualizados.</div>' : ''}\n<div class=\"grid\">${tarjetas || '<p>No hay previsión vigente para hoy ni los próximos días.</p>'}</div>\n</body></html>`;\nreturn [{ json: { html, parte: p, sinDatos: false } }];\n"
+        "jsCode": "// Nodo \"Generar respuesta\" (Code, Run Once for All Items)\n// Prepara las dos respuestas: el parte en JSON y la página web. \"Responder\" elige cuál enviar según el webhook.\n// Si hay resumen de IA (ya validado por \"Validar IA\"), va arriba; las tarjetas son siempre los datos del sistema.\nconst p = $input.first().json;\nconst esc = s => String(s).replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst ZONA = 'Europe/Madrid';\nconst fechaHora = iso => {\n  const t = new Date(iso);\n  return isNaN(t) ? String(iso) : t.toLocaleString('es-ES', { timeZone: ZONA, day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });\n};\n// Las fechas del parte son días (AAAA-MM-DD): se leen a mediodía UTC para que la zona horaria no cambie el día.\nconst dia = f => {\n  const t = new Date(`${f}T12:00:00Z`);\n  return isNaN(t) ? String(f) : t.toLocaleDateString('es-ES', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'short' });\n};\n\n// Si \"Generar parte\" falló (onError: continuar), llega { error } en vez del parte: aviso y código 503.\nif (p.error || !Array.isArray(p.dias)) {\n  const detalle = String(p.error || 'respuesta inesperada').replace(/\\s*\\[line \\d+\\]$/, '');\n  const html = `<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Parte de nieve - sin datos</title>\n<style>body{font-family:system-ui,sans-serif;background:#eef3f8;margin:0;padding:24px;color:#1b2a3a}\n.aviso{background:#fff;border-radius:12px;padding:20px;border-top:6px solid #e67e22;max-width:640px}</style></head><body>\n<div class=\"aviso\"><h1>Parte de nieve no disponible</h1>\n<p>No se ha podido obtener la previsión y todavía no hay datos guardados. Vuelve a intentarlo en unos minutos.</p>\n<p class=\"sub\">Detalle: ${esc(detalle)}</p></div>\n</body></html>`;\n  return [{ json: { html, parte: { error: detalle }, sinDatos: true } }];\n}\n\nconst NIVELES = { tranquilo: 'Tranquilo', precaucion: 'Precaución', peligro: 'Peligro' };\nconst ia = p.ia;\nconst bloqueIa = !ia ? '' : ia.disponible ? `\n<div class=\"ia ${esc(ia.nivel)}\">\n  <div class=\"ia-cab\">Resumen redactado con IA &middot; <b>${esc(NIVELES[ia.nivel] || ia.nivel)}</b></div>\n  <h2>${esc(ia.titular)}</h2>\n  <p>${esc(ia.resumen)}</p>\n  <ul>${ia.recomendaciones.map(r => `<li>${esc(r)}</li>`).join('')}</ul>\n  <p class=\"ia-nota\">Redactado por ${esc(ia.modelo || 'la IA')}${ia.proveedor === 'ollama' ? ' (modelo local, Ollama)' : ''} a partir de los datos de abajo y comprobado antes de publicarlo. Las cifras y las alertas son las de las tarjetas.</p>\n</div>` : `<p class=\"ia-no\">Resumen con IA no disponible: ${esc(ia.motivo)}. Los datos de abajo están completos.</p>`;\nconst tarjetas = p.dias.map(x => `\n  <div class=\"card ${x.alertas.length ? 'alerta' : 'ok'}\">\n    <h2>${esc(dia(x.fecha))}</h2>\n    <p class=\"temp\">${esc(x.tmin)}&deg; / ${esc(x.tmax)}&deg;C</p>\n    <p>Nieve: <b>${esc(x.nieve_cm)} cm</b></p>\n    <p>Rachas: <b>${esc(x.racha_kmh)} km/h</b></p>\n    ${x.alertas.length ? '<ul>' + x.alertas.map(a => '<li>' + esc(a) + '</li>').join('') + '</ul>' : '<p class=\"sin\">Sin alertas</p>'}\n  </div>`).join('');\nconst html = `<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Parte de nieve - ${esc(p.estacion)}</title>\n<style>\nbody{font-family:system-ui,sans-serif;background:#eef3f8;margin:0;padding:24px;color:#1b2a3a}\nh1{margin:0 0 4px} .sub{color:#5b6b7c;margin:0 0 20px}\n.estado{display:inline-block;padding:6px 14px;border-radius:20px;font-weight:600;margin-bottom:20px;color:#fff;background:${p.hayAlertas ? '#c0392b' : '#27ae60'}}\n.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}\n.card{background:#fff;border-radius:12px;padding:16px;box-shadow:0 2px 8px rgba(0,0,0,.08);border-top:6px solid #27ae60}\n.card.alerta{border-top-color:#c0392b}\n.card h2{margin:0 0 8px;font-size:1rem;color:#5b6b7c;text-transform:capitalize}\n.temp{font-size:1.6rem;font-weight:700;margin:4px 0 10px}\n.card p{margin:4px 0} .card ul{margin:8px 0 0;padding-left:18px;color:#c0392b;font-weight:600}\n.sin{color:#27ae60}\n.caducado{background:#fdebd0;border-left:6px solid #e67e22;padding:10px 14px;border-radius:8px;margin-bottom:20px}\n.ia{background:#fff;border-radius:12px;padding:16px 18px;margin-bottom:20px;box-shadow:0 2px 8px rgba(0,0,0,.08);border-left:6px solid #27ae60}\n.ia.precaucion{border-left-color:#e67e22} .ia.peligro{border-left-color:#c0392b}\n.ia h2{margin:4px 0 8px;font-size:1.25rem} .ia p{margin:6px 0} .ia ul{margin:8px 0;padding-left:20px}\n.ia-cab{color:#5b6b7c;font-size:.9rem} .ia-nota{color:#5b6b7c;font-size:.85rem}\n.ia-no{color:#5b6b7c;font-size:.9rem;margin:0 0 16px}\n</style></head><body>\n<h1>Parte de nieve - ${esc(p.estacion)}</h1>\n<p class=\"sub\">Datos: Open-Meteo &middot; ${esc(p.origen)} &middot; actualizado el ${esc(fechaHora(p.actualizado))}</p>\n<div class=\"estado\">${p.hayAlertas ? 'HAY ALERTAS' : 'SIN ALERTAS'}</div>\n${bloqueIa}\n${p.caducado ? '<div class=\"caducado\"><b>Atención:</b> estos datos tienen más de 24 horas y pueden no estar actualizados.</div>' : ''}\n<div class=\"grid\">${tarjetas || '<p>No hay previsión vigente para hoy ni los próximos días.</p>'}</div>\n</body></html>`;\nreturn [{ json: { html, parte: p, sinDatos: false } }];\n"
       },
       "id": "b4",
       "name": "Generar respuesta",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2080,
+        2340,
         300
       ]
     },
@@ -285,7 +339,7 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        2340,
+        2600,
         400
       ]
     },
@@ -298,7 +352,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2340,
+        2600,
         200
       ]
     },
@@ -319,7 +373,7 @@
       "type": "n8n-nodes-base.emailSend",
       "typeVersion": 2.1,
       "position": [
-        2600,
+        2860,
         200
       ],
       "credentials": {
@@ -412,18 +466,18 @@
       "main": [
         [
           {
-            "node": "¿Llamar a Claude?",
+            "node": "¿Llamar a la IA?",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "¿Llamar a Claude?": {
+    "¿Llamar a la IA?": {
       "main": [
         [
           {
-            "node": "Claude API",
+            "node": "¿Claude u Ollama?",
             "type": "main",
             "index": 0
           }
@@ -437,7 +491,36 @@
         ]
       ]
     },
+    "¿Claude u Ollama?": {
+      "main": [
+        [
+          {
+            "node": "Claude API",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ollama local",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
     "Claude API": {
+      "main": [
+        [
+          {
+            "node": "Validar IA",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ollama local": {
       "main": [
         [
           {

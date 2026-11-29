@@ -13,7 +13,7 @@ Proyecto de **automatización con n8n + API REST + Docker**: genera cada día un
    - Nevada fuerte: >= 10 cm
    - Viento fuerte (posible cierre de remontes): rachas >= 70 km/h
    - Frío intenso: <= -10 °C
-4. **Resumen redactado con IA (opcional):** si hay clave de la API de Anthropic, Claude redacta el parte en lenguaje natural con **salida estructurada**, y el código lo **valida** antes de publicarlo. Si no hay clave o algo falla, el parte sale igual, sin el resumen ([detalles](#resumen-con-ia)).
+4. **Resumen redactado con IA (opcional):** Claude (API de Anthropic) o un modelo local y gratuito (Ollama) redacta el parte en lenguaje natural con **salida estructurada**, y el código lo **valida** antes de publicarlo. Sin IA, o si algo falla, el parte sale igual, sin el resumen ([detalles](#resumen-con-ia)).
 5. **Siempre devuelve datos**: cada vez que la API del tiempo responde bien, el flujo guarda esa previsión como **datos de respaldo**. Si Open-Meteo falla (3 intentos, de 10 s como mucho cada uno), muestra los datos de respaldo e indica de cuándo son.
    - Solo se muestran los días de hoy en adelante: los **días ya pasados se quitan**.
    - Si los datos de respaldo tienen **más de 24 h**, la página avisa de que pueden no estar actualizados (en el JSON, `"caducado": true`).
@@ -25,15 +25,12 @@ Proyecto de **automatización con n8n + API REST + Docker**: genera cada día un
    - `GET /webhook/parte-nieve-probar-correo` → envía el correo **al momento** (aunque no haya alertas, marcado como `[Prueba]`), para poder verlo sin esperar.
 
 ```
-Cada dia 07:30 ─────────┐
-Webhook JSON ───────────┤
-Webhook web ────────────┼─► Configuracion ─► Open-Meteo API ─► Generar parte ─► Preparar IA ─► ¿Llamar a Claude?
-Webhook probar correo ──┘                                                                       sí │        │ no
-                                                                                        Claude API ─► Validar IA
-                                                                                                          │
-                                                        ┌─► Preparar correo ─► Enviar correo              │
-                                      Generar respuesta ┤                                     ◄───────────┘
-                                                        └─► Responder
+Cada dia 07:30 · Webhook JSON · Webhook web · Webhook probar correo
+ └─► Configuracion ─► Open-Meteo API ─► Generar parte ─► Preparar IA ─► ¿Llamar a la IA?
+       sí ─► ¿Claude u Ollama? ─► Claude API / Ollama local ─┐
+       no ───────────────────────────────────────────────────┴─► Validar IA ─► Generar respuesta
+                                                                                ├─► Preparar correo ─► Enviar correo
+                                                                                └─► Responder
 ```
 Todos los disparadores comparten la misma cadena. *Preparar correo* solo deja pasar la ejecución de las 07:30 con alertas o el webhook de prueba: visitar la web o el JSON nunca envía correos. *Responder* envía JSON o HTML según el webhook que se llamó; en la ejecución de las 07:30 no hay nadie esperando y no hace nada (sirve para refrescar los datos de respaldo).
 
@@ -83,8 +80,10 @@ Todo tiene un valor por defecto. Para cambiar algo, copia `.env.example` como `.
 | `CORREO_REMITENTE` | `Parte de nieve <avisos@example.com>` | Quién lo envía |
 | `PERMITIR_PRUEBA_CORREO` | `true` | Activa el webhook "probar correo" (ver [seguridad](#seguridad)) |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SSL`, `SMTP_USER`, `SMTP_PASSWORD` | Mailpit (`mailpit`, `1025`, `false`) | Servidor de correo ([enviar de verdad](#enviar-correos-de-verdad)) |
-| `ANTHROPIC_API_KEY` | (vacía) | Activa el [resumen con IA](#resumen-con-ia) |
-| `IA_MODELO` | `claude-opus-5-5` | Modelo de Claude que redacta el resumen |
+| `IA_PROVEEDOR` | `anthropic` | `anthropic` (Claude) u `ollama` (local y gratis) para el [resumen con IA](#resumen-con-ia) |
+| `ANTHROPIC_API_KEY` | (vacía) | Clave de la API de Anthropic |
+| `IA_MODELO` | `claude-opus-5-5` | Modelo de Claude |
+| `OLLAMA_MODELO` | `qwen2.5:3b` | Modelo local de Ollama |
 | `N8N_USUARIO`, `N8N_CONTRASENA_HASH` | `demo@example.com`, hash de `ParteNieve-demo1` | Cuenta del editor de n8n |
 
 El nodo *Configuracion* lee las variables del parte con `$env`, por eso el compose incluye `N8N_BLOCK_ENV_ACCESS_IN_NODE=false`. Si una tiene un valor que no es un número, el flujo falla con un mensaje que lo indica. Si cambias las coordenadas, los datos de respaldo del punto anterior no se usan.
@@ -113,25 +112,31 @@ SMTP_PASSWORD=la contraseña de aplicación
 La contraseña tiene que ser una **contraseña de aplicación** (cuenta de Google → Seguridad → Verificación en 2 pasos → Contraseñas de aplicaciones), no la normal.
 
 ## Resumen con IA
-Con una clave de la API de Anthropic en el `.env` (`ANTHROPIC_API_KEY=...`, y `docker compose up -d`), el parte incluye un resumen redactado por Claude: titular, 2 o 3 frases, recomendaciones y un nivel (tranquilo / precaución / peligro). Sale en la página web, en el JSON (campo `ia`) y en el correo.
+El parte puede incluir un resumen redactado con IA: titular, 2 o 3 frases, recomendaciones y un nivel (tranquilo / precaución / peligro). Sale en la página web, en el JSON (campo `ia`) y en el correo. Se elige el proveedor con `IA_PROVEEDOR` en el `.env`:
+
+| Proveedor | Cómo activarlo | Coste | Velocidad |
+|---|---|---|---|
+| `anthropic` (por defecto) | `ANTHROPIC_API_KEY=sk-ant-...` | ~1 céntimo por resumen con Claude Opus 5.5 | unos segundos |
+| `ollama` (local) | `IA_PROVEEDOR=ollama` y `COMPOSE_PROFILES=ia-local` | gratis, sin cuenta; descarga unos GB la primera vez | sin tarjeta gráfica, de 20 s a 1 min |
+
+Sin ninguno de los dos, el parte sale igual con la nota "resumen con IA no disponible".
+
+Ollama sirve para probarlo todo gratis, pero el modelo por defecto (`qwen2.5:3b`) es pequeño. En las pruebas acertó las cifras y el nivel, pero a veces se salta instrucciones: comentó la disponibilidad de las pistas aunque no está en los datos. La validación detecta cifras inventadas y niveles incoherentes, no cada matiz del texto; para producción, Claude.
 
 Cómo está hecho:
-- **Preparar IA** (`src/preparar_ia.js`) envía a Claude solo los datos ya calculados, con las alertas que ha decidido el sistema, y pide una **salida estructurada** (`output_config.format` con un esquema JSON). Si los datos no han cambiado desde la última vez, reutiliza el texto guardado: no hay coste ni espera.
-- **Claude API** es un nodo HTTP con una credencial de n8n. La clave solo la tiene esa credencial: los nodos de código solo saben si hay clave (`IA_ACTIVA`).
-- **Validar IA** (`src/validar_ia.js`) no se fía de la respuesta. Comprueba:
+- **Preparar IA** (`src/preparar_ia.js`) envía al modelo solo los datos ya calculados, con las alertas que ha decidido el sistema, y pide una **salida estructurada**: el mismo esquema JSON para los dos proveedores (`output_config.format` en Claude, `format` en Ollama). Si los datos no han cambiado, reutiliza el texto guardado, sin coste ni espera.
+- **Claude API** y **Ollama local** son nodos HTTP. La clave de Anthropic solo la tiene la credencial de n8n: los nodos de código solo saben si hay clave (`ANTHROPIC_CONFIGURADA`).
+- **Validar IA** (`src/validar_ia.js`) no se fía de la respuesta, venga del modelo que venga. Comprueba:
   - el formato y las longitudes;
   - que el nivel cuadre con las alertas;
   - que **cada cifra del texto esté en los datos**.
 
-  Si algo falla, el parte se publica sin el resumen e indica el motivo: sin clave, clave no válida, API caída o lenta (más de 30 s), modelo que rechaza la petición, respuesta cortada, formato incorrecto o cifras inventadas.
+  Si algo falla, el parte se publica sin el resumen e indica el motivo: sin clave, clave no válida, servicio caído o lento, modelo que rechaza la petición, respuesta cortada, formato incorrecto o cifras inventadas.
 
-Qué está probado y qué no:
-- **Probado:**
-  - Tests con respuestas simuladas de la API: la correcta y cada uno de los fallos anteriores.
-  - En n8n, el caso sin clave.
-  - Una llamada real a la API con una clave falsa: la API responde `401 authentication_error`, lo que confirma que n8n llega a Anthropic y manda la clave en la cabecera correcta, y el parte sale sin resumen.
-  - La API colgada: la página responde en unos 30 s con el parte completo.
-- **No probado:** la redacción real del modelo, porque requiere una clave con crédito (la API se paga por uso). Con una clave, `docker compose up -d && bash tests/e2e.sh` lo comprueba.
+Cómo se prueba:
+- **Tests** de la petición y de la validación para los dos proveedores, con respuestas simuladas: la correcta y cada uno de los fallos anteriores.
+- **Con Ollama, de extremo a extremo y sin coste:** `IA_PROVEEDOR=ollama COMPOSE_PROFILES=ia-local docker compose up -d && bash tests/e2e.sh`.
+- **Con Claude:** con una clave en el `.env`, `docker compose up -d && bash tests/e2e.sh`.
 
 ## Seguridad
 Este `docker-compose.yml` está pensado para probar el proyecto en local. Antes de dejar n8n accesible desde fuera:
@@ -169,13 +174,13 @@ src/configuracion.js    lee la configuración de variables de entorno (nodo Code
 src/generar_parte.js    lógica de alertas (nodo Code)
 src/generar_respuesta.js  respuesta JSON y página web del parte (nodo Code)
 src/preparar_correo.js  aviso por correo cuando hay alertas (nodo Code)
-src/preparar_ia.js      petición a Claude con salida estructurada y caché (nodo Code)
-src/validar_ia.js       validación de la respuesta de Claude (nodo Code)
+src/preparar_ia.js      petición a la IA (Claude u Ollama) con salida estructurada y caché (nodo Code)
+src/validar_ia.js       validación de la respuesta de la IA (nodo Code)
 tests/parte.test.js     tests (node:test)
 tests/e2e.sh            prueba de extremo a extremo con docker compose
 build_workflow.js       genera workflow_parte_nieve.json desde src/
 workflow_parte_nieve.json   flujo para importar en n8n
-docker-compose.yml      n8n + Mailpit + n8n-init, todo con un comando
+docker-compose.yml      n8n + Mailpit + n8n-init, todo con un comando (+ Ollama, opcional)
 docker/init.sh          credenciales (SMTP y Anthropic), importa y publica el flujo al arrancar
 .env.example            plantilla del .env (todo opcional)
 ```
@@ -186,4 +191,4 @@ Si cambias el código de `src/`, regenera el flujo y reinicia: `node build_workf
 - Guardar el histórico en **PostgreSQL/MySQL**.
 
 ## Stack
-n8n · Docker / Docker Compose · API REST (Open-Meteo) · API de Claude (salida estructurada) · JavaScript · GitHub Actions
+n8n · Docker / Docker Compose · API REST (Open-Meteo) · API de Claude y Ollama (salida estructurada) · JavaScript · GitHub Actions
