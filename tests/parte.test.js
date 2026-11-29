@@ -194,15 +194,21 @@ test('workflow: una sola cadena para los tres disparadores', () => {
   assert.deepStrictEqual(siguiente('Configuracion'), ['Open-Meteo API']);
   assert.deepStrictEqual(siguiente('Open-Meteo API'), ['Generar parte']);
   assert.deepStrictEqual(siguiente('Generar parte'), ['Preparar IA']);
-  assert.deepStrictEqual(siguiente('Preparar IA'), ['¿Llamar a la IA?']);
+  assert.deepStrictEqual(siguiente('Preparar IA'), ['Generar respuesta']);
+  // Responder antes que la IA: la pagina no espera a que la IA termine
+  assert.deepStrictEqual(siguiente('Generar respuesta'), ['Responder', '¿Llamar a la IA?']);
+  assert.ok(nodo('Responder').position[1] < nodo('¿Llamar a la IA?').position[1], 'n8n ejecuta las ramas de arriba a abajo');
   const ramas = n => wf.connections[n].main.map(r => r.map(c => c.node));
   assert.deepStrictEqual(ramas('¿Llamar a la IA?'), [['¿Claude u Ollama?'], ['Validar IA']]);
   assert.deepStrictEqual(ramas('¿Claude u Ollama?'), [['Claude API'], ['Ollama local']]);
   assert.deepStrictEqual(siguiente('Claude API'), ['Validar IA']);
   assert.deepStrictEqual(siguiente('Ollama local'), ['Validar IA']);
-  assert.deepStrictEqual(siguiente('Validar IA'), ['Generar respuesta']);
-  assert.deepStrictEqual(siguiente('Generar respuesta'), ['Responder', 'Preparar correo']);
+  // El correo va despues de la IA, asi lleva el resumen
+  assert.deepStrictEqual(siguiente('Validar IA'), ['Preparar correo']);
   assert.deepStrictEqual(siguiente('Preparar correo'), ['Enviar correo']);
+  // La rama de IA lee lo que preparo "Preparar IA" (su entrada es la salida de "Generar respuesta")
+  assert.strictEqual(nodo('¿Llamar a la IA?').parameters.conditions.conditions[0].leftValue, "={{ $('Preparar IA').first().json.llamar }}");
+  assert.strictEqual(nodo('Claude API').parameters.jsonBody, "={{ JSON.stringify($('Preparar IA').first().json.peticion) }}");
   const correo = nodo('Enviar correo');
   assert.strictEqual(correo.type, 'n8n-nodes-base.emailSend');
   assert.strictEqual(correo.parameters.toEmail, '={{ $json.para }}');
@@ -210,8 +216,6 @@ test('workflow: una sola cadena para los tres disparadores', () => {
   // La credencial la crea docker/init.sh con este id; en el flujo solo va la referencia, sin contrasena
   assert.deepStrictEqual(correo.credentials, { smtp: { id: 'SmtpParteNieve01', name: 'SMTP parte de nieve' } });
   assert.ok(!correo.disabled);
-  // "Preparar correo" mas arriba que "Responder": n8n envia el correo antes de responder al webhook
-  assert.ok(nodo('Preparar correo').position[1] < nodo('Responder').position[1]);
   const init = fs.readFileSync(path.join(__dirname, '..', 'docker', 'init.sh'), 'utf8');
   assert.ok(init.includes("id: 'SmtpParteNieve01'"));
   // Una sola llamada a Open-Meteo para todos los disparadores (el otro nodo HTTP es el de Claude)
@@ -307,8 +311,9 @@ test('respuesta: sin datos, el JSON lleva el error sin la referencia de linea', 
 
 // ---------- aviso por correo ----------
 const ENV_CORREO = { CORREO_DESTINO: 'operaciones@example.com', PERMITIR_PRUEBA_CORREO: 'true' };
+// Lo que recibe "Preparar correo": la salida de "Validar IA", que (sin IA) es el parte tal cual
 const respuestaCon = (nieve, racha, tmin, memoria = {}) =>
-  ejecutarNodo('generar_respuesta.js', ejecutarNodo('generar_parte.js', datos(nieve, racha, tmin), memoria));
+  ejecutarNodo('generar_parte.js', datos(nieve, racha, tmin), memoria);
 
 test('correo: con alertas en la ejecucion diaria, prepara el aviso', () => {
   const c = ejecutarNodo('preparar_correo.js', respuestaCon(14, 85, -3), {}, { env: ENV_CORREO, programado: true });
@@ -343,7 +348,7 @@ test('correo: sin destinatario configurado no se envia', () => {
 });
 
 test('correo: sin datos (API caida y sin respaldo) no se envia', () => {
-  const sinDatos = ejecutarNodo('generar_respuesta.js', { error: 'Open-Meteo no responde y todavía no hay datos guardados' });
+  const sinDatos = { error: 'Open-Meteo no responde y todavía no hay datos guardados' };
   assert.strictEqual(ejecutarNodo('preparar_correo.js', sinDatos, {}, { env: ENV_CORREO, programado: true }), null);
 });
 
@@ -355,7 +360,7 @@ test('correo: con datos de respaldo caducados, el aviso lo indica', () => {
       daily: { time: [diaMadrid()], temperature_2m_max: [2], temperature_2m_min: [-3], snowfall_sum: [15], wind_gusts_10m_max: [30] },
     },
   };
-  const resp = ejecutarNodo('generar_respuesta.js', ejecutarNodo('generar_parte.js', { error: 'timeout' }, memoria));
+  const resp = ejecutarNodo('generar_parte.js', { error: 'timeout' }, memoria);
   const c = ejecutarNodo('preparar_correo.js', resp, {}, { env: ENV_CORREO, programado: true });
   assert.ok(c.texto.includes('Datos de respaldo: último dato conocido (la API no respondió).'));
   assert.ok(c.texto.includes('más de 24 horas'));
@@ -366,9 +371,9 @@ test('configuracion: correo vacio por defecto', () => {
 });
 
 test('correo: las fechas se escriben como en la web', () => {
-  const resp = ejecutarNodo('generar_respuesta.js', ejecutarNodo('generar_parte.js', {
+  const resp = ejecutarNodo('generar_parte.js', {
     daily: { time: ['2026-11-29'], temperature_2m_max: [2], temperature_2m_min: [-3], snowfall_sum: [15], wind_gusts_10m_max: [30] },
-  }));
+  });
   const c = ejecutarNodo('preparar_correo.js', resp, {}, { env: ENV_CORREO, programado: true });
   assert.ok(c.texto.includes('Domingo, 29 nov:'));
   assert.ok(c.html.includes('>Domingo, 29 nov</h3>'));
@@ -393,7 +398,7 @@ test('correo de prueba: con alertas, las incluye', () => {
 
 test('correo de prueba: sin destinatario o sin datos no se envia', () => {
   assert.strictEqual(ejecutarNodo('preparar_correo.js', respuestaCon(0, 30, -3), {}, { prueba: true }), null);
-  const sinDatos = ejecutarNodo('generar_respuesta.js', { error: 'x' });
+  const sinDatos = { error: 'x' };
   assert.strictEqual(ejecutarNodo('preparar_correo.js', sinDatos, {}, { env: ENV_CORREO, prueba: true }), null);
 });
 
@@ -550,8 +555,7 @@ test('IA: el correo incluye el resumen cuando lo hay', () => {
     titular: 'Nevada fuerte el domingo 29', resumen: 'Se esperan 14 cm de nieve.', nivel: 'precaucion', recomendaciones: ['Lleva cadenas.'],
   }));
   assert.strictEqual(conIa.ia.disponible, true, conIa.ia.motivo);
-  const resp = ejecutarNodo('generar_respuesta.js', conIa);
-  const c = ejecutarNodo('preparar_correo.js', resp, {}, { env: ENV_CORREO, programado: true });
+  const c = ejecutarNodo('preparar_correo.js', conIa, {}, { env: ENV_CORREO, programado: true });
   assert.ok(c.texto.includes('Resumen (redactado con IA): Nevada fuerte el domingo 29'));
   assert.ok(c.html.includes('Lleva cadenas.'));
 });
@@ -647,7 +651,7 @@ test('Ollama: el texto guardado de un proveedor no se reutiliza con el otro', ()
 test('Ollama: nodo HTTP sin credencial y perfil opcional en docker-compose', () => {
   const wf = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'workflow_parte_nieve.json'), 'utf8'));
   const n = wf.nodes.find(x => x.name === 'Ollama local');
-  assert.strictEqual(n.parameters.url, '={{ $json.url }}');
+  assert.strictEqual(n.parameters.url, "={{ $('Preparar IA').first().json.url }}");
   assert.ok(!n.credentials);
   assert.strictEqual(n.onError, 'continueRegularOutput');
   const compose = fs.readFileSync(path.join(__dirname, '..', 'docker-compose.yml'), 'utf8');
@@ -663,4 +667,34 @@ test('IA: el texto guardado depende tambien de las instrucciones y del esquema',
   // Un texto guardado con otras instrucciones no se reutiliza
   const memoria = { ia: { clave: JSON.stringify({ ...clave, sistema: 'instrucciones antiguas' }), resultado: { disponible: true } } };
   assert.strictEqual(prepararIa(parteFijo(0, 30, -3), memoria).llamar, true);
+});
+
+// ---------- la pagina no espera a la IA ----------
+test('IA en preparacion: el parte sale ya, con el aviso, y la IA trabaja despues', () => {
+  const prep = prepararIa(parteFijo(0, 30, -3));
+  assert.strictEqual(prep.llamar, true);
+  assert.strictEqual(prep.parte.ia.enPreparacion, true);
+  const r = ejecutarNodo('generar_respuesta.js', prep, {}, { env: ENV_IA });
+  assert.ok(r.html.includes('El resumen con IA se está redactando y estará en la próxima visita'));
+  assert.strictEqual(r.parte.ia.enPreparacion, true);
+  assert.strictEqual(r.parte.dias.length, 1);
+  assert.ok(!('peticion' in r.parte), 'el JSON publico no lleva la peticion a la IA');
+});
+
+test('IA guardada: la siguiente visita la muestra sin llamar', () => {
+  const memoria = {};
+  validarIa(prepararIa(parteFijo(0, 30, -3), memoria), respuestaApi(TRANQUILO), memoria);
+  const prep = prepararIa(parteFijo(0, 30, -3), memoria);
+  assert.strictEqual(prep.llamar, false);
+  const r = ejecutarNodo('generar_respuesta.js', prep, {}, { env: ENV_IA });
+  assert.ok(r.html.includes(TRANQUILO.titular));
+});
+
+test('webhook de prueba: se responde antes de enviar, diciendo si se enviara', () => {
+  const resp = env => ejecutarNodo('generar_respuesta.js', prepararIa(parteFijo(0, 30, -3), {}, env), {}, { env }).correoPrueba;
+  assert.strictEqual(resp(ENV_CORREO), 'enviándose a operaciones@example.com (llega en unos segundos; más si se está redactando el resumen con IA)');
+  assert.strictEqual(resp({ CORREO_DESTINO: 'x@example.com' }), 'no enviado: el webhook de prueba está desactivado (PERMITIR_PRUEBA_CORREO)');
+  assert.strictEqual(resp({ PERMITIR_PRUEBA_CORREO: 'true' }), 'no enviado: falta CORREO_DESTINO');
+  const sinDatos = ejecutarNodo('generar_respuesta.js', { error: 'x' }, {}, { env: ENV_CORREO });
+  assert.strictEqual(sinDatos.correoPrueba, 'no enviado: no hay datos del tiempo');
 });

@@ -7,7 +7,9 @@
 // Las visitas a la web y al JSON nunca envían correos.
 // Si no, devuelve [] y "Enviar correo" no se ejecuta.
 const cfg = $('Configuracion').first().json;
-const { parte: p, sinDatos } = $input.first().json;
+// Le llega la salida de "Validar IA": el parte con el resumen de IA ya resuelto (o { error }).
+const p = $input.first().json;
+const sinDatos = !!p.error || !Array.isArray(p.dias);
 
 const programado = $('Cada dia 07:30').isExecuted;
 const prueba = $('Webhook probar correo').isExecuted && cfg.correo.permitirPrueba;

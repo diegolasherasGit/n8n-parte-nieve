@@ -1,20 +1,23 @@
 // Nodo "Preparar IA" (Code, Run Once for All Items)
 // Decide si hay que pedir a la IA que redacte el parte y, si hace falta, prepara la petición.
-//   llamar = true  -> "Claude API" u "Ollama local" (según el proveedor) hace la petición y
-//                     "Validar IA" comprueba la respuesta.
-//   llamar = false -> no hay clave, no hay parte, o ya hay un texto guardado para estos mismos datos.
+// La página NO espera a la IA: "Generar respuesta" y "Responder" van antes y usan lo que hay ya
+// (el resumen guardado para esta situación, o el motivo de que no haya). La IA trabaja después.
+//   llamar = true  -> tras responder, "Claude API" u "Ollama local" hace la petición, "Validar IA"
+//                     la comprueba y la guarda: estará en la siguiente visita (y en el correo).
+//   llamar = false -> no hay IA, no hay parte, o ya hay un texto guardado para esta misma situación.
 // Mismas instrucciones y mismo esquema para los dos proveedores; solo cambia el formato de la petición.
 // La clave de Anthropic nunca pasa por aquí: la tiene la credencial que crea n8n-init.
 const cfg = $('Configuracion').first().json;
 const parte = $input.first().json;
 const memoria = $getWorkflowStaticData('global');
 
-const salida = (extra) => [{ json: { parte, llamar: false, ...extra } }];
+// El parte sale con el campo "ia" ya puesto (lo que se puede mostrar ahora mismo).
+const salida = (ia, extra = {}) => [{ json: { parte: ia === undefined ? parte : { ...parte, ia }, llamar: false, ia, ...extra } }];
 
-if (parte.error || !Array.isArray(parte.dias)) return salida({ ia: null });
-if (!cfg.ia.activa) return salida({ ia: { disponible: false, motivo: 'no hay clave de la API de Anthropic (ANTHROPIC_API_KEY)' } });
+if (parte.error || !Array.isArray(parte.dias)) return salida(undefined, { ia: null });
+if (!cfg.ia.activa) return salida({ disponible: false, motivo: 'no hay clave de la API de Anthropic (ANTHROPIC_API_KEY)' });
 const proveedor = cfg.ia.proveedor;
-if (parte.dias.length === 0) return salida({ ia: { disponible: false, motivo: 'no hay días de previsión que resumir' } });
+if (parte.dias.length === 0) return salida({ disponible: false, motivo: 'no hay días de previsión que resumir' });
 
 // Los datos que ve el modelo.
 const DIAS_SEMANA = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
@@ -56,11 +59,13 @@ const ESQUEMA = {
   },
 };
 
-// Si no cambian los datos, el modelo ni las instrucciones, se reutiliza el texto guardado (sin coste ni espera).
+// Si no cambian los datos, el modelo ni las instrucciones, se reutiliza el texto guardado.
 const clave = JSON.stringify({ proveedor, modelo: cfg.ia.modelo, sistema: SISTEMA, esquema: ESQUEMA, datos });
 if (memoria.ia && memoria.ia.clave === clave) {
-  return salida({ ia: { ...memoria.ia.resultado, guardado: true } });
+  return salida({ ...memoria.ia.resultado, guardado: true });
 }
+// Hay que pedirlo: de momento el parte sale sin resumen, con este aviso.
+const enPreparacion = { disponible: false, enPreparacion: true, motivo: 'se está redactando; estará en la próxima visita' };
 
 const usuario = JSON.stringify(datos, null, 2);
 
@@ -73,7 +78,7 @@ if (proveedor === 'ollama') {
     options: { temperature: 0.2 },
     messages: [{ role: 'system', content: SISTEMA }, { role: 'user', content: usuario }],
   };
-  return [{ json: { parte, llamar: true, proveedor, clave, datos, peticion, url: `${cfg.ia.urlOllama}/api/chat` } }];
+  return [{ json: { parte: { ...parte, ia: enPreparacion }, llamar: true, ia: enPreparacion, proveedor, clave, datos, peticion, url: `${cfg.ia.urlOllama}/api/chat` } }];
 }
 
 // Anthropic (Claude): salida estructurada con output_config.format.
@@ -88,4 +93,4 @@ const peticion = {
   messages: [{ role: 'user', content: usuario }],
 };
 
-return [{ json: { parte, llamar: true, proveedor, clave, datos, peticion } }];
+return [{ json: { parte: { ...parte, ia: enPreparacion }, llamar: true, ia: enPreparacion, proveedor, clave, datos, peticion } }];

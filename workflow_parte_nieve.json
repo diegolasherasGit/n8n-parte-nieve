@@ -151,7 +151,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Nodo \"Preparar IA\" (Code, Run Once for All Items)\n// Decide si hay que pedir a la IA que redacte el parte y, si hace falta, prepara la petición.\n//   llamar = true  -> \"Claude API\" u \"Ollama local\" (según el proveedor) hace la petición y\n//                     \"Validar IA\" comprueba la respuesta.\n//   llamar = false -> no hay clave, no hay parte, o ya hay un texto guardado para estos mismos datos.\n// Mismas instrucciones y mismo esquema para los dos proveedores; solo cambia el formato de la petición.\n// La clave de Anthropic nunca pasa por aquí: la tiene la credencial que crea n8n-init.\nconst cfg = $('Configuracion').first().json;\nconst parte = $input.first().json;\nconst memoria = $getWorkflowStaticData('global');\n\nconst salida = (extra) => [{ json: { parte, llamar: false, ...extra } }];\n\nif (parte.error || !Array.isArray(parte.dias)) return salida({ ia: null });\nif (!cfg.ia.activa) return salida({ ia: { disponible: false, motivo: 'no hay clave de la API de Anthropic (ANTHROPIC_API_KEY)' } });\nconst proveedor = cfg.ia.proveedor;\nif (parte.dias.length === 0) return salida({ ia: { disponible: false, motivo: 'no hay días de previsión que resumir' } });\n\n// Los datos que ve el modelo.\nconst DIAS_SEMANA = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];\nconst datos = {\n  estacion: parte.estacion,\n  umbrales: cfg.umbrales,\n  hay_alertas: parte.hayAlertas,\n  dias: parte.dias.map(d => ({\n    fecha: d.fecha,\n    dia_semana: DIAS_SEMANA[new Date(`${d.fecha}T12:00:00Z`).getUTCDay()],\n    temperatura_min_c: d.tmin,\n    temperatura_max_c: d.tmax,\n    nieve_cm: d.nieve_cm,\n    rachas_kmh: d.racha_kmh,\n    alertas: d.alertas,\n  })),\n};\nconst SISTEMA = `Eres el redactor del parte de nieve de una estación de esquí. Recibes la previsión de los próximos días ya calculada, en JSON, con las alertas que ha detectado el sistema. Escribe en español, con tono claro y profesional, para el equipo de operaciones y para los esquiadores.\n\nReglas:\n- Usa solo los datos recibidos. No escribas ninguna cifra (temperaturas, centímetros, km/h, horas, porcentajes) que no aparezca en el JSON.\n- Habla solo de los días que vienen en el JSON (nombrándolos por su día de la semana), no de \"la semana\" ni de otros días.\n- No menciones nada que no esté en los datos: ni sol, nubes, lluvia, visibilidad o estado de las pistas, ni si los remontes están abiertos.\n- Las alertas las decide el sistema, no tú: si las hay, menciónalas todas; no añadas alertas nuevas.\n- titular: una sola frase, de menos de 100 caracteres.\n- resumen: 2 o 3 frases sobre los próximos días.\n- recomendaciones: entre 1 y 3 consejos prácticos y concretos.\n- nivel: \"tranquilo\" si no hay ninguna alerta; \"precaucion\" si hay alguna; \"peligro\" si hay viento que puede cerrar remontes o varias alertas el mismo día.`;\n\nconst ESQUEMA = {\n  type: 'object',\n  additionalProperties: false,\n  required: ['titular', 'resumen', 'nivel', 'recomendaciones'],\n  properties: {\n    titular: { type: 'string', description: 'Una frase de menos de 100 caracteres' },\n    resumen: { type: 'string', description: '2 o 3 frases sobre los próximos días' },\n    nivel: { type: 'string', enum: ['tranquilo', 'precaucion', 'peligro'] },\n    recomendaciones: { type: 'array', items: { type: 'string' }, description: 'Entre 1 y 3 consejos' },\n  },\n};\n\n// Si no cambian los datos, el modelo ni las instrucciones, se reutiliza el texto guardado (sin coste ni espera).\nconst clave = JSON.stringify({ proveedor, modelo: cfg.ia.modelo, sistema: SISTEMA, esquema: ESQUEMA, datos });\nif (memoria.ia && memoria.ia.clave === clave) {\n  return salida({ ia: { ...memoria.ia.resultado, guardado: true } });\n}\n\nconst usuario = JSON.stringify(datos, null, 2);\n\n// Ollama (modelo local): \"format\" con el esquema obliga a responder con ese JSON.\nif (proveedor === 'ollama') {\n  const peticion = {\n    model: cfg.ia.modelo,\n    stream: false,\n    format: ESQUEMA,\n    options: { temperature: 0.2 },\n    messages: [{ role: 'system', content: SISTEMA }, { role: 'user', content: usuario }],\n  };\n  return [{ json: { parte, llamar: true, proveedor, clave, datos, peticion, url: `${cfg.ia.urlOllama}/api/chat` } }];\n}\n\n// Anthropic (Claude): salida estructurada con output_config.format.\nconst peticion = {\n  model: cfg.ia.modelo,\n  max_tokens: 8000,\n  // Tarea corta y con los datos ya calculados: esfuerzo bajo es suficiente y más rápido.\n  output_config: { effort: 'low', format: { type: 'json_schema', schema: ESQUEMA } },\n  // Si el modelo rechazara la petición, la API la repite con el modelo de respaldo recomendado.\n  fallbacks: 'default',\n  system: SISTEMA,\n  messages: [{ role: 'user', content: usuario }],\n};\n\nreturn [{ json: { parte, llamar: true, proveedor, clave, datos, peticion } }];\n"
+        "jsCode": "// Nodo \"Preparar IA\" (Code, Run Once for All Items)\n// Decide si hay que pedir a la IA que redacte el parte y, si hace falta, prepara la petición.\n// La página NO espera a la IA: \"Generar respuesta\" y \"Responder\" van antes y usan lo que hay ya\n// (el resumen guardado para esta situación, o el motivo de que no haya). La IA trabaja después.\n//   llamar = true  -> tras responder, \"Claude API\" u \"Ollama local\" hace la petición, \"Validar IA\"\n//                     la comprueba y la guarda: estará en la siguiente visita (y en el correo).\n//   llamar = false -> no hay IA, no hay parte, o ya hay un texto guardado para esta misma situación.\n// Mismas instrucciones y mismo esquema para los dos proveedores; solo cambia el formato de la petición.\n// La clave de Anthropic nunca pasa por aquí: la tiene la credencial que crea n8n-init.\nconst cfg = $('Configuracion').first().json;\nconst parte = $input.first().json;\nconst memoria = $getWorkflowStaticData('global');\n\n// El parte sale con el campo \"ia\" ya puesto (lo que se puede mostrar ahora mismo).\nconst salida = (ia, extra = {}) => [{ json: { parte: ia === undefined ? parte : { ...parte, ia }, llamar: false, ia, ...extra } }];\n\nif (parte.error || !Array.isArray(parte.dias)) return salida(undefined, { ia: null });\nif (!cfg.ia.activa) return salida({ disponible: false, motivo: 'no hay clave de la API de Anthropic (ANTHROPIC_API_KEY)' });\nconst proveedor = cfg.ia.proveedor;\nif (parte.dias.length === 0) return salida({ disponible: false, motivo: 'no hay días de previsión que resumir' });\n\n// Los datos que ve el modelo.\nconst DIAS_SEMANA = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];\nconst datos = {\n  estacion: parte.estacion,\n  umbrales: cfg.umbrales,\n  hay_alertas: parte.hayAlertas,\n  dias: parte.dias.map(d => ({\n    fecha: d.fecha,\n    dia_semana: DIAS_SEMANA[new Date(`${d.fecha}T12:00:00Z`).getUTCDay()],\n    temperatura_min_c: d.tmin,\n    temperatura_max_c: d.tmax,\n    nieve_cm: d.nieve_cm,\n    rachas_kmh: d.racha_kmh,\n    alertas: d.alertas,\n  })),\n};\nconst SISTEMA = `Eres el redactor del parte de nieve de una estación de esquí. Recibes la previsión de los próximos días ya calculada, en JSON, con las alertas que ha detectado el sistema. Escribe en español, con tono claro y profesional, para el equipo de operaciones y para los esquiadores.\n\nReglas:\n- Usa solo los datos recibidos. No escribas ninguna cifra (temperaturas, centímetros, km/h, horas, porcentajes) que no aparezca en el JSON.\n- Habla solo de los días que vienen en el JSON (nombrándolos por su día de la semana), no de \"la semana\" ni de otros días.\n- No menciones nada que no esté en los datos: ni sol, nubes, lluvia, visibilidad o estado de las pistas, ni si los remontes están abiertos.\n- Las alertas las decide el sistema, no tú: si las hay, menciónalas todas; no añadas alertas nuevas.\n- titular: una sola frase, de menos de 100 caracteres.\n- resumen: 2 o 3 frases sobre los próximos días.\n- recomendaciones: entre 1 y 3 consejos prácticos y concretos.\n- nivel: \"tranquilo\" si no hay ninguna alerta; \"precaucion\" si hay alguna; \"peligro\" si hay viento que puede cerrar remontes o varias alertas el mismo día.`;\n\nconst ESQUEMA = {\n  type: 'object',\n  additionalProperties: false,\n  required: ['titular', 'resumen', 'nivel', 'recomendaciones'],\n  properties: {\n    titular: { type: 'string', description: 'Una frase de menos de 100 caracteres' },\n    resumen: { type: 'string', description: '2 o 3 frases sobre los próximos días' },\n    nivel: { type: 'string', enum: ['tranquilo', 'precaucion', 'peligro'] },\n    recomendaciones: { type: 'array', items: { type: 'string' }, description: 'Entre 1 y 3 consejos' },\n  },\n};\n\n// Si no cambian los datos, el modelo ni las instrucciones, se reutiliza el texto guardado.\nconst clave = JSON.stringify({ proveedor, modelo: cfg.ia.modelo, sistema: SISTEMA, esquema: ESQUEMA, datos });\nif (memoria.ia && memoria.ia.clave === clave) {\n  return salida({ ...memoria.ia.resultado, guardado: true });\n}\n// Hay que pedirlo: de momento el parte sale sin resumen, con este aviso.\nconst enPreparacion = { disponible: false, enPreparacion: true, motivo: 'se está redactando; estará en la próxima visita' };\n\nconst usuario = JSON.stringify(datos, null, 2);\n\n// Ollama (modelo local): \"format\" con el esquema obliga a responder con ese JSON.\nif (proveedor === 'ollama') {\n  const peticion = {\n    model: cfg.ia.modelo,\n    stream: false,\n    format: ESQUEMA,\n    options: { temperature: 0.2 },\n    messages: [{ role: 'system', content: SISTEMA }, { role: 'user', content: usuario }],\n  };\n  return [{ json: { parte: { ...parte, ia: enPreparacion }, llamar: true, ia: enPreparacion, proveedor, clave, datos, peticion, url: `${cfg.ia.urlOllama}/api/chat` } }];\n}\n\n// Anthropic (Claude): salida estructurada con output_config.format.\nconst peticion = {\n  model: cfg.ia.modelo,\n  max_tokens: 8000,\n  // Tarea corta y con los datos ya calculados: esfuerzo bajo es suficiente y más rápido.\n  output_config: { effort: 'low', format: { type: 'json_schema', schema: ESQUEMA } },\n  // Si el modelo rechazara la petición, la API la repite con el modelo de respaldo recomendado.\n  fallbacks: 'default',\n  system: SISTEMA,\n  messages: [{ role: 'user', content: usuario }],\n};\n\nreturn [{ json: { parte: { ...parte, ia: enPreparacion }, llamar: true, ia: enPreparacion, proveedor, clave, datos, peticion } }];\n"
       },
       "id": "i1",
       "name": "Preparar IA",
@@ -159,6 +159,19 @@
       "typeVersion": 2,
       "position": [
         1040,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Nodo \"Generar respuesta\" (Code, Run Once for All Items)\n// Prepara las dos respuestas: el parte en JSON y la página web. \"Responder\" elige cuál enviar según el webhook.\n// Si hay resumen de IA (ya validado por \"Validar IA\"), va arriba; las tarjetas son siempre los datos del sistema.\n// Le llega la salida de \"Preparar IA\": el parte, con el campo \"ia\" de lo que se puede mostrar ya.\nconst entrada = $input.first().json;\nconst p = entrada.parte || entrada;\nconst cfg = $('Configuracion').first().json;\n\n// Respuesta del webhook \"probar correo\". Se responde antes de enviar el correo (y antes de la IA),\n// así que se dice si se va a enviar y a quién, con las mismas condiciones que \"Preparar correo\".\nconst hayParte = !p.error && Array.isArray(p.dias);\nconst correoPrueba = !cfg.correo.permitirPrueba ? 'no enviado: el webhook de prueba está desactivado (PERMITIR_PRUEBA_CORREO)'\n  : !hayParte ? 'no enviado: no hay datos del tiempo'\n  : !cfg.correo.destino ? 'no enviado: falta CORREO_DESTINO'\n  : `enviándose a ${cfg.correo.destino} (llega en unos segundos; más si se está redactando el resumen con IA)`;\nconst esc = s => String(s).replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst ZONA = 'Europe/Madrid';\nconst fechaHora = iso => {\n  const t = new Date(iso);\n  return isNaN(t) ? String(iso) : t.toLocaleString('es-ES', { timeZone: ZONA, day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });\n};\n// Las fechas del parte son días (AAAA-MM-DD): se leen a mediodía UTC para que la zona horaria no cambie el día.\nconst dia = f => {\n  const t = new Date(`${f}T12:00:00Z`);\n  return isNaN(t) ? String(f) : t.toLocaleDateString('es-ES', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'short' });\n};\n\n// Si \"Generar parte\" falló (onError: continuar), llega { error } en vez del parte: aviso y código 503.\nif (p.error || !Array.isArray(p.dias)) {\n  const detalle = String(p.error || 'respuesta inesperada').replace(/\\s*\\[line \\d+\\]$/, '');\n  const html = `<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Parte de nieve - sin datos</title>\n<style>body{font-family:system-ui,sans-serif;background:#eef3f8;margin:0;padding:24px;color:#1b2a3a}\n.aviso{background:#fff;border-radius:12px;padding:20px;border-top:6px solid #e67e22;max-width:640px}</style></head><body>\n<div class=\"aviso\"><h1>Parte de nieve no disponible</h1>\n<p>No se ha podido obtener la previsión y todavía no hay datos guardados. Vuelve a intentarlo en unos minutos.</p>\n<p class=\"sub\">Detalle: ${esc(detalle)}</p></div>\n</body></html>`;\n  return [{ json: { html, parte: { error: detalle }, sinDatos: true, correoPrueba } }];\n}\n\nconst NIVELES = { tranquilo: 'Tranquilo', precaucion: 'Precaución', peligro: 'Peligro' };\nconst ia = p.ia;\nconst bloqueIa = !ia ? '' : ia.disponible ? `\n<div class=\"ia ${esc(ia.nivel)}\">\n  <div class=\"ia-cab\">Resumen redactado con IA &middot; <b>${esc(NIVELES[ia.nivel] || ia.nivel)}</b></div>\n  <h2>${esc(ia.titular)}</h2>\n  <p>${esc(ia.resumen)}</p>\n  <ul>${ia.recomendaciones.map(r => `<li>${esc(r)}</li>`).join('')}</ul>\n  <p class=\"ia-nota\">Redactado por ${esc(ia.modelo || 'la IA')}${ia.proveedor === 'ollama' ? ' (modelo local, Ollama)' : ''} a partir de los datos de abajo y comprobado antes de publicarlo. Las cifras y las alertas son las de las tarjetas.</p>\n</div>` : ia.enPreparacion\n  ? `<p class=\"ia-no\">El resumen con IA se está redactando y estará en la próxima visita. Los datos de abajo están completos.</p>`\n  : `<p class=\"ia-no\">Resumen con IA no disponible: ${esc(ia.motivo)}. Los datos de abajo están completos.</p>`;\nconst tarjetas = p.dias.map(x => `\n  <div class=\"card ${x.alertas.length ? 'alerta' : 'ok'}\">\n    <h2>${esc(dia(x.fecha))}</h2>\n    <p class=\"temp\">${esc(x.tmin)}&deg; / ${esc(x.tmax)}&deg;C</p>\n    <p>Nieve: <b>${esc(x.nieve_cm)} cm</b></p>\n    <p>Rachas: <b>${esc(x.racha_kmh)} km/h</b></p>\n    ${x.alertas.length ? '<ul>' + x.alertas.map(a => '<li>' + esc(a) + '</li>').join('') + '</ul>' : '<p class=\"sin\">Sin alertas</p>'}\n  </div>`).join('');\nconst html = `<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Parte de nieve - ${esc(p.estacion)}</title>\n<style>\nbody{font-family:system-ui,sans-serif;background:#eef3f8;margin:0;padding:24px;color:#1b2a3a}\nh1{margin:0 0 4px} .sub{color:#5b6b7c;margin:0 0 20px}\n.estado{display:inline-block;padding:6px 14px;border-radius:20px;font-weight:600;margin-bottom:20px;color:#fff;background:${p.hayAlertas ? '#c0392b' : '#27ae60'}}\n.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}\n.card{background:#fff;border-radius:12px;padding:16px;box-shadow:0 2px 8px rgba(0,0,0,.08);border-top:6px solid #27ae60}\n.card.alerta{border-top-color:#c0392b}\n.card h2{margin:0 0 8px;font-size:1rem;color:#5b6b7c;text-transform:capitalize}\n.temp{font-size:1.6rem;font-weight:700;margin:4px 0 10px}\n.card p{margin:4px 0} .card ul{margin:8px 0 0;padding-left:18px;color:#c0392b;font-weight:600}\n.sin{color:#27ae60}\n.caducado{background:#fdebd0;border-left:6px solid #e67e22;padding:10px 14px;border-radius:8px;margin-bottom:20px}\n.ia{background:#fff;border-radius:12px;padding:16px 18px;margin-bottom:20px;box-shadow:0 2px 8px rgba(0,0,0,.08);border-left:6px solid #27ae60}\n.ia.precaucion{border-left-color:#e67e22} .ia.peligro{border-left-color:#c0392b}\n.ia h2{margin:4px 0 8px;font-size:1.25rem} .ia p{margin:6px 0} .ia ul{margin:8px 0;padding-left:20px}\n.ia-cab{color:#5b6b7c;font-size:.9rem} .ia-nota{color:#5b6b7c;font-size:.85rem}\n.ia-no{color:#5b6b7c;font-size:.9rem;margin:0 0 16px}\n</style></head><body>\n<h1>Parte de nieve - ${esc(p.estacion)}</h1>\n<p class=\"sub\">Datos: Open-Meteo &middot; ${esc(p.origen)} &middot; actualizado el ${esc(fechaHora(p.actualizado))}</p>\n<div class=\"estado\">${p.hayAlertas ? 'HAY ALERTAS' : 'SIN ALERTAS'}</div>\n${bloqueIa}\n${p.caducado ? '<div class=\"caducado\"><b>Atención:</b> estos datos tienen más de 24 horas y pueden no estar actualizados.</div>' : ''}\n<div class=\"grid\">${tarjetas || '<p>No hay previsión vigente para hoy ni los próximos días.</p>'}</div>\n</body></html>`;\nreturn [{ json: { html, parte: p, sinDatos: false, correoPrueba } }];\n"
+      },
+      "id": "b4",
+      "name": "Generar respuesta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1300,
         300
       ]
     },
@@ -174,7 +187,7 @@
           "conditions": [
             {
               "id": "7d1f3a52-9c4e-4b8a-a6f2-1e0d5c3b9a71",
-              "leftValue": "={{ $json.llamar }}",
+              "leftValue": "={{ $('Preparar IA').first().json.llamar }}",
               "rightValue": "",
               "operator": {
                 "type": "boolean",
@@ -192,8 +205,8 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1300,
-        300
+        1560,
+        500
       ]
     },
     {
@@ -208,7 +221,7 @@
           "conditions": [
             {
               "id": "4e2b8c61-0f3d-4a97-b5c8-2d9e1a7f6b40",
-              "leftValue": "={{ $json.proveedor }}",
+              "leftValue": "={{ $('Preparar IA').first().json.proveedor }}",
               "rightValue": "anthropic",
               "operator": {
                 "type": "string",
@@ -225,8 +238,8 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1560,
-        200
+        1820,
+        400
       ]
     },
     {
@@ -250,7 +263,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($json.peticion) }}",
+        "jsonBody": "={{ JSON.stringify($('Preparar IA').first().json.peticion) }}",
         "options": {
           "timeout": 30000
         }
@@ -260,8 +273,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1820,
-        100
+        2080,
+        300
       ],
       "credentials": {
         "anthropicApi": {
@@ -274,10 +287,10 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "={{ $json.url }}",
+        "url": "={{ $('Preparar IA').first().json.url }}",
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($json.peticion) }}",
+        "jsonBody": "={{ JSON.stringify($('Preparar IA').first().json.peticion) }}",
         "options": {
           "timeout": 180000
         }
@@ -287,8 +300,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1820,
-        300
+        2080,
+        500
       ],
       "onError": "continueRegularOutput"
     },
@@ -301,27 +314,14 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2080,
-        300
-      ]
-    },
-    {
-      "parameters": {
-        "jsCode": "// Nodo \"Generar respuesta\" (Code, Run Once for All Items)\n// Prepara las dos respuestas: el parte en JSON y la página web. \"Responder\" elige cuál enviar según el webhook.\n// Si hay resumen de IA (ya validado por \"Validar IA\"), va arriba; las tarjetas son siempre los datos del sistema.\nconst p = $input.first().json;\nconst esc = s => String(s).replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\nconst ZONA = 'Europe/Madrid';\nconst fechaHora = iso => {\n  const t = new Date(iso);\n  return isNaN(t) ? String(iso) : t.toLocaleString('es-ES', { timeZone: ZONA, day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });\n};\n// Las fechas del parte son días (AAAA-MM-DD): se leen a mediodía UTC para que la zona horaria no cambie el día.\nconst dia = f => {\n  const t = new Date(`${f}T12:00:00Z`);\n  return isNaN(t) ? String(f) : t.toLocaleDateString('es-ES', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'short' });\n};\n\n// Si \"Generar parte\" falló (onError: continuar), llega { error } en vez del parte: aviso y código 503.\nif (p.error || !Array.isArray(p.dias)) {\n  const detalle = String(p.error || 'respuesta inesperada').replace(/\\s*\\[line \\d+\\]$/, '');\n  const html = `<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Parte de nieve - sin datos</title>\n<style>body{font-family:system-ui,sans-serif;background:#eef3f8;margin:0;padding:24px;color:#1b2a3a}\n.aviso{background:#fff;border-radius:12px;padding:20px;border-top:6px solid #e67e22;max-width:640px}</style></head><body>\n<div class=\"aviso\"><h1>Parte de nieve no disponible</h1>\n<p>No se ha podido obtener la previsión y todavía no hay datos guardados. Vuelve a intentarlo en unos minutos.</p>\n<p class=\"sub\">Detalle: ${esc(detalle)}</p></div>\n</body></html>`;\n  return [{ json: { html, parte: { error: detalle }, sinDatos: true } }];\n}\n\nconst NIVELES = { tranquilo: 'Tranquilo', precaucion: 'Precaución', peligro: 'Peligro' };\nconst ia = p.ia;\nconst bloqueIa = !ia ? '' : ia.disponible ? `\n<div class=\"ia ${esc(ia.nivel)}\">\n  <div class=\"ia-cab\">Resumen redactado con IA &middot; <b>${esc(NIVELES[ia.nivel] || ia.nivel)}</b></div>\n  <h2>${esc(ia.titular)}</h2>\n  <p>${esc(ia.resumen)}</p>\n  <ul>${ia.recomendaciones.map(r => `<li>${esc(r)}</li>`).join('')}</ul>\n  <p class=\"ia-nota\">Redactado por ${esc(ia.modelo || 'la IA')}${ia.proveedor === 'ollama' ? ' (modelo local, Ollama)' : ''} a partir de los datos de abajo y comprobado antes de publicarlo. Las cifras y las alertas son las de las tarjetas.</p>\n</div>` : `<p class=\"ia-no\">Resumen con IA no disponible: ${esc(ia.motivo)}. Los datos de abajo están completos.</p>`;\nconst tarjetas = p.dias.map(x => `\n  <div class=\"card ${x.alertas.length ? 'alerta' : 'ok'}\">\n    <h2>${esc(dia(x.fecha))}</h2>\n    <p class=\"temp\">${esc(x.tmin)}&deg; / ${esc(x.tmax)}&deg;C</p>\n    <p>Nieve: <b>${esc(x.nieve_cm)} cm</b></p>\n    <p>Rachas: <b>${esc(x.racha_kmh)} km/h</b></p>\n    ${x.alertas.length ? '<ul>' + x.alertas.map(a => '<li>' + esc(a) + '</li>').join('') + '</ul>' : '<p class=\"sin\">Sin alertas</p>'}\n  </div>`).join('');\nconst html = `<!doctype html><html lang=\"es\"><head><meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width,initial-scale=1\">\n<title>Parte de nieve - ${esc(p.estacion)}</title>\n<style>\nbody{font-family:system-ui,sans-serif;background:#eef3f8;margin:0;padding:24px;color:#1b2a3a}\nh1{margin:0 0 4px} .sub{color:#5b6b7c;margin:0 0 20px}\n.estado{display:inline-block;padding:6px 14px;border-radius:20px;font-weight:600;margin-bottom:20px;color:#fff;background:${p.hayAlertas ? '#c0392b' : '#27ae60'}}\n.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:16px}\n.card{background:#fff;border-radius:12px;padding:16px;box-shadow:0 2px 8px rgba(0,0,0,.08);border-top:6px solid #27ae60}\n.card.alerta{border-top-color:#c0392b}\n.card h2{margin:0 0 8px;font-size:1rem;color:#5b6b7c;text-transform:capitalize}\n.temp{font-size:1.6rem;font-weight:700;margin:4px 0 10px}\n.card p{margin:4px 0} .card ul{margin:8px 0 0;padding-left:18px;color:#c0392b;font-weight:600}\n.sin{color:#27ae60}\n.caducado{background:#fdebd0;border-left:6px solid #e67e22;padding:10px 14px;border-radius:8px;margin-bottom:20px}\n.ia{background:#fff;border-radius:12px;padding:16px 18px;margin-bottom:20px;box-shadow:0 2px 8px rgba(0,0,0,.08);border-left:6px solid #27ae60}\n.ia.precaucion{border-left-color:#e67e22} .ia.peligro{border-left-color:#c0392b}\n.ia h2{margin:4px 0 8px;font-size:1.25rem} .ia p{margin:6px 0} .ia ul{margin:8px 0;padding-left:20px}\n.ia-cab{color:#5b6b7c;font-size:.9rem} .ia-nota{color:#5b6b7c;font-size:.85rem}\n.ia-no{color:#5b6b7c;font-size:.9rem;margin:0 0 16px}\n</style></head><body>\n<h1>Parte de nieve - ${esc(p.estacion)}</h1>\n<p class=\"sub\">Datos: Open-Meteo &middot; ${esc(p.origen)} &middot; actualizado el ${esc(fechaHora(p.actualizado))}</p>\n<div class=\"estado\">${p.hayAlertas ? 'HAY ALERTAS' : 'SIN ALERTAS'}</div>\n${bloqueIa}\n${p.caducado ? '<div class=\"caducado\"><b>Atención:</b> estos datos tienen más de 24 horas y pueden no estar actualizados.</div>' : ''}\n<div class=\"grid\">${tarjetas || '<p>No hay previsión vigente para hoy ni los próximos días.</p>'}</div>\n</body></html>`;\nreturn [{ json: { html, parte: p, sinDatos: false } }];\n"
-      },
-      "id": "b4",
-      "name": "Generar respuesta",
-      "type": "n8n-nodes-base.code",
-      "typeVersion": 2,
-      "position": [
         2340,
-        300
+        500
       ]
     },
     {
       "parameters": {
         "respondWith": "text",
-        "responseBody": "={{ $('Webhook pagina web').isExecuted ? $json.html : JSON.stringify($('Webhook probar correo').isExecuted ? { correo: $('Enviar correo').isExecuted ? 'enviado a ' + $('Preparar correo').first().json.para : (!$('Configuracion').first().json.correo.permitirPrueba ? 'no enviado: el webhook de prueba está desactivado (PERMITIR_PRUEBA_CORREO)' : $json.sinDatos ? 'no enviado: no hay datos del tiempo' : 'no enviado: falta CORREO_DESTINO'), ver_correos: 'http://localhost:8025 (si usas Mailpit)', parte: $json.parte } : $json.parte, null, 2) }}",
+        "responseBody": "={{ $('Webhook pagina web').isExecuted ? $json.html : JSON.stringify($('Webhook probar correo').isExecuted ? { correo: $json.correoPrueba, ver_correos: 'http://localhost:8025 (si usas Mailpit)', parte: $json.parte } : $json.parte, null, 2) }}",
         "options": {
           "responseCode": "={{ $json.sinDatos ? 503 : 200 }}",
           "responseHeaders": {
@@ -339,13 +339,13 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        2600,
-        400
+        1560,
+        200
       ]
     },
     {
       "parameters": {
-        "jsCode": "// Nodo \"Preparar correo\" (Code, Run Once for All Items)\n// Prepara el aviso por correo. Solo sigue adelante (devuelve un item) si:\n//   - lo ha lanzado la ejecución diaria y hay alertas, o\n//   - lo ha lanzado el webhook \"probar correo\" y está permitido (PERMITIR_PRUEBA_CORREO=true;\n//     envía aunque no haya alertas, marcado como [Prueba]),\n//   - y además hay parte (no es la respuesta de \"sin datos\") y destinatario (CORREO_DESTINO).\n// Las visitas a la web y al JSON nunca envían correos.\n// Si no, devuelve [] y \"Enviar correo\" no se ejecuta.\nconst cfg = $('Configuracion').first().json;\nconst { parte: p, sinDatos } = $input.first().json;\n\nconst programado = $('Cada dia 07:30').isExecuted;\nconst prueba = $('Webhook probar correo').isExecuted && cfg.correo.permitirPrueba;\nif (!(programado || prueba) || sinDatos || !p || !cfg.correo.destino) return [];\nif (!prueba && !p.hayAlertas) return [];\n\nconst esc = s => String(s).replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\n// Igual que en la página web: \"sábado, 28 nov\" (se lee a mediodía UTC para no cambiar de día).\nconst dia = f => {\n  const t = new Date(`${f}T12:00:00Z`);\n  if (isNaN(t)) return String(f);\n  const s = t.toLocaleDateString('es-ES', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'short' });\n  return s.charAt(0).toUpperCase() + s.slice(1);\n};\nconst conAlertas = p.dias.filter(x => x.alertas.length);\nconst prevision = x => `${dia(x.fecha)}: ${x.tmin} / ${x.tmax} °C, nieve ${x.nieve_cm} cm, rachas ${x.racha_kmh} km/h${x.alertas.length ? ' (ALERTA)' : ''}`;\nconst n = conAlertas.reduce((t, x) => t + x.alertas.length, 0);\nconst asunto = `${prueba ? '[Prueba] ' : ''}Parte de nieve ${p.estacion}: ${n === 0 ? 'sin alertas' : `${n} ${n === 1 ? 'alerta' : 'alertas'}`}`;\n\nconst avisos = [];\nif (prueba) avisos.push('Correo de prueba enviado a petición (webhook \"probar correo\").');\nif (p.origen !== 'en directo') avisos.push(`Datos de respaldo: ${p.origen}.`);\nif (p.caducado) avisos.push('Atención: estos datos tienen más de 24 horas y pueden no estar actualizados.');\n\n// Resumen de IA (si lo hay): va primero; las alertas y la tabla siguen siendo los datos del sistema.\nconst ia = p.ia && p.ia.disponible ? p.ia : null;\nconst texto = [\n  `Parte de nieve - ${p.estacion}`,\n  ...avisos,\n  '',\n  ...(ia ? [`Resumen (redactado con IA): ${ia.titular}`, ia.resumen, ...ia.recomendaciones.map(r => `  * ${r}`), ''] : []),\n  ...(conAlertas.length ? conAlertas.map(x => `${dia(x.fecha)}:\\n${x.alertas.map(a => `  - ${a}`).join('\\n')}`) : ['Sin alertas en los próximos días.']),\n  '',\n  'Previsión completa:',\n  ...p.dias.map(prevision),\n].join('\\n');\n\nconst html = `<div style=\"font-family:system-ui,sans-serif;color:#1b2a3a\">\n<h2 style=\"margin:0 0 8px\">Parte de nieve - ${esc(p.estacion)}</h2>\n${avisos.map(a => `<p style=\"background:#fdebd0;border-left:4px solid #e67e22;padding:6px 10px\">${esc(a)}</p>`).join('\\n')}\n${ia ? `<div style=\"border-left:4px solid #5b6b7c;padding:4px 12px;margin:12px 0\"><div style=\"color:#5b6b7c;font-size:13px\">Resumen redactado con IA</div><p style=\"font-weight:600;margin:4px 0\">${esc(ia.titular)}</p><p style=\"margin:4px 0\">${esc(ia.resumen)}</p><ul style=\"margin:4px 0\">${ia.recomendaciones.map(r => `<li>${esc(r)}</li>`).join('')}</ul></div>` : ''}\n${conAlertas.length ? '' : '<p style=\"color:#27ae60;font-weight:600\">Sin alertas en los próximos días.</p>'}\n${conAlertas.map(x => `<h3 style=\"margin:16px 0 4px\">${esc(dia(x.fecha))}</h3>\n<ul style=\"margin:0;color:#c0392b;font-weight:600\">${x.alertas.map(a => `<li>${esc(a)}</li>`).join('')}</ul>`).join('\\n')}\n<h3 style=\"margin:16px 0 4px\">Previsión completa</h3>\n<table style=\"border-collapse:collapse\">\n<tr style=\"text-align:left;color:#5b6b7c\"><th style=\"padding:4px 12px 4px 0\">Día</th><th style=\"padding:4px 12px 4px 0\">Mín / máx</th><th style=\"padding:4px 12px 4px 0\">Nieve</th><th style=\"padding:4px 12px 4px 0\">Rachas</th></tr>\n${p.dias.map(x => `<tr style=\"${x.alertas.length ? 'color:#c0392b;font-weight:600' : ''}\"><td style=\"padding:4px 12px 4px 0\">${esc(dia(x.fecha))}</td><td style=\"padding:4px 12px 4px 0\">${esc(x.tmin)} / ${esc(x.tmax)} °C</td><td style=\"padding:4px 12px 4px 0\">${esc(x.nieve_cm)} cm</td><td style=\"padding:4px 12px 4px 0\">${esc(x.racha_kmh)} km/h</td></tr>`).join('\\n')}\n</table>\n</div>`;\n\nreturn [{ json: { para: cfg.correo.destino, de: cfg.correo.remitente, asunto, texto, html } }];\n"
+        "jsCode": "// Nodo \"Preparar correo\" (Code, Run Once for All Items)\n// Prepara el aviso por correo. Solo sigue adelante (devuelve un item) si:\n//   - lo ha lanzado la ejecución diaria y hay alertas, o\n//   - lo ha lanzado el webhook \"probar correo\" y está permitido (PERMITIR_PRUEBA_CORREO=true;\n//     envía aunque no haya alertas, marcado como [Prueba]),\n//   - y además hay parte (no es la respuesta de \"sin datos\") y destinatario (CORREO_DESTINO).\n// Las visitas a la web y al JSON nunca envían correos.\n// Si no, devuelve [] y \"Enviar correo\" no se ejecuta.\nconst cfg = $('Configuracion').first().json;\n// Le llega la salida de \"Validar IA\": el parte con el resumen de IA ya resuelto (o { error }).\nconst p = $input.first().json;\nconst sinDatos = !!p.error || !Array.isArray(p.dias);\n\nconst programado = $('Cada dia 07:30').isExecuted;\nconst prueba = $('Webhook probar correo').isExecuted && cfg.correo.permitirPrueba;\nif (!(programado || prueba) || sinDatos || !p || !cfg.correo.destino) return [];\nif (!prueba && !p.hayAlertas) return [];\n\nconst esc = s => String(s).replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\n// Igual que en la página web: \"sábado, 28 nov\" (se lee a mediodía UTC para no cambiar de día).\nconst dia = f => {\n  const t = new Date(`${f}T12:00:00Z`);\n  if (isNaN(t)) return String(f);\n  const s = t.toLocaleDateString('es-ES', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'short' });\n  return s.charAt(0).toUpperCase() + s.slice(1);\n};\nconst conAlertas = p.dias.filter(x => x.alertas.length);\nconst prevision = x => `${dia(x.fecha)}: ${x.tmin} / ${x.tmax} °C, nieve ${x.nieve_cm} cm, rachas ${x.racha_kmh} km/h${x.alertas.length ? ' (ALERTA)' : ''}`;\nconst n = conAlertas.reduce((t, x) => t + x.alertas.length, 0);\nconst asunto = `${prueba ? '[Prueba] ' : ''}Parte de nieve ${p.estacion}: ${n === 0 ? 'sin alertas' : `${n} ${n === 1 ? 'alerta' : 'alertas'}`}`;\n\nconst avisos = [];\nif (prueba) avisos.push('Correo de prueba enviado a petición (webhook \"probar correo\").');\nif (p.origen !== 'en directo') avisos.push(`Datos de respaldo: ${p.origen}.`);\nif (p.caducado) avisos.push('Atención: estos datos tienen más de 24 horas y pueden no estar actualizados.');\n\n// Resumen de IA (si lo hay): va primero; las alertas y la tabla siguen siendo los datos del sistema.\nconst ia = p.ia && p.ia.disponible ? p.ia : null;\nconst texto = [\n  `Parte de nieve - ${p.estacion}`,\n  ...avisos,\n  '',\n  ...(ia ? [`Resumen (redactado con IA): ${ia.titular}`, ia.resumen, ...ia.recomendaciones.map(r => `  * ${r}`), ''] : []),\n  ...(conAlertas.length ? conAlertas.map(x => `${dia(x.fecha)}:\\n${x.alertas.map(a => `  - ${a}`).join('\\n')}`) : ['Sin alertas en los próximos días.']),\n  '',\n  'Previsión completa:',\n  ...p.dias.map(prevision),\n].join('\\n');\n\nconst html = `<div style=\"font-family:system-ui,sans-serif;color:#1b2a3a\">\n<h2 style=\"margin:0 0 8px\">Parte de nieve - ${esc(p.estacion)}</h2>\n${avisos.map(a => `<p style=\"background:#fdebd0;border-left:4px solid #e67e22;padding:6px 10px\">${esc(a)}</p>`).join('\\n')}\n${ia ? `<div style=\"border-left:4px solid #5b6b7c;padding:4px 12px;margin:12px 0\"><div style=\"color:#5b6b7c;font-size:13px\">Resumen redactado con IA</div><p style=\"font-weight:600;margin:4px 0\">${esc(ia.titular)}</p><p style=\"margin:4px 0\">${esc(ia.resumen)}</p><ul style=\"margin:4px 0\">${ia.recomendaciones.map(r => `<li>${esc(r)}</li>`).join('')}</ul></div>` : ''}\n${conAlertas.length ? '' : '<p style=\"color:#27ae60;font-weight:600\">Sin alertas en los próximos días.</p>'}\n${conAlertas.map(x => `<h3 style=\"margin:16px 0 4px\">${esc(dia(x.fecha))}</h3>\n<ul style=\"margin:0;color:#c0392b;font-weight:600\">${x.alertas.map(a => `<li>${esc(a)}</li>`).join('')}</ul>`).join('\\n')}\n<h3 style=\"margin:16px 0 4px\">Previsión completa</h3>\n<table style=\"border-collapse:collapse\">\n<tr style=\"text-align:left;color:#5b6b7c\"><th style=\"padding:4px 12px 4px 0\">Día</th><th style=\"padding:4px 12px 4px 0\">Mín / máx</th><th style=\"padding:4px 12px 4px 0\">Nieve</th><th style=\"padding:4px 12px 4px 0\">Rachas</th></tr>\n${p.dias.map(x => `<tr style=\"${x.alertas.length ? 'color:#c0392b;font-weight:600' : ''}\"><td style=\"padding:4px 12px 4px 0\">${esc(dia(x.fecha))}</td><td style=\"padding:4px 12px 4px 0\">${esc(x.tmin)} / ${esc(x.tmax)} °C</td><td style=\"padding:4px 12px 4px 0\">${esc(x.nieve_cm)} cm</td><td style=\"padding:4px 12px 4px 0\">${esc(x.racha_kmh)} km/h</td></tr>`).join('\\n')}\n</table>\n</div>`;\n\nreturn [{ json: { para: cfg.correo.destino, de: cfg.correo.remitente, asunto, texto, html } }];\n"
       },
       "id": "m1",
       "name": "Preparar correo",
@@ -353,7 +353,7 @@
       "typeVersion": 2,
       "position": [
         2600,
-        200
+        500
       ]
     },
     {
@@ -374,7 +374,7 @@
       "typeVersion": 2.1,
       "position": [
         2860,
-        200
+        500
       ],
       "credentials": {
         "smtp": {
@@ -466,6 +466,22 @@
       "main": [
         [
           {
+            "node": "Generar respuesta",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Generar respuesta": {
+      "main": [
+        [
+          {
+            "node": "Responder",
+            "type": "main",
+            "index": 0
+          },
+          {
             "node": "¿Llamar a la IA?",
             "type": "main",
             "index": 0
@@ -534,22 +550,6 @@
     "Validar IA": {
       "main": [
         [
-          {
-            "node": "Generar respuesta",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Generar respuesta": {
-      "main": [
-        [
-          {
-            "node": "Responder",
-            "type": "main",
-            "index": 0
-          },
           {
             "node": "Preparar correo",
             "type": "main",

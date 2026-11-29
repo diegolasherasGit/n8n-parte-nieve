@@ -1,7 +1,18 @@
 // Nodo "Generar respuesta" (Code, Run Once for All Items)
 // Prepara las dos respuestas: el parte en JSON y la página web. "Responder" elige cuál enviar según el webhook.
 // Si hay resumen de IA (ya validado por "Validar IA"), va arriba; las tarjetas son siempre los datos del sistema.
-const p = $input.first().json;
+// Le llega la salida de "Preparar IA": el parte, con el campo "ia" de lo que se puede mostrar ya.
+const entrada = $input.first().json;
+const p = entrada.parte || entrada;
+const cfg = $('Configuracion').first().json;
+
+// Respuesta del webhook "probar correo". Se responde antes de enviar el correo (y antes de la IA),
+// así que se dice si se va a enviar y a quién, con las mismas condiciones que "Preparar correo".
+const hayParte = !p.error && Array.isArray(p.dias);
+const correoPrueba = !cfg.correo.permitirPrueba ? 'no enviado: el webhook de prueba está desactivado (PERMITIR_PRUEBA_CORREO)'
+  : !hayParte ? 'no enviado: no hay datos del tiempo'
+  : !cfg.correo.destino ? 'no enviado: falta CORREO_DESTINO'
+  : `enviándose a ${cfg.correo.destino} (llega en unos segundos; más si se está redactando el resumen con IA)`;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const ZONA = 'Europe/Madrid';
 const fechaHora = iso => {
@@ -26,7 +37,7 @@ if (p.error || !Array.isArray(p.dias)) {
 <p>No se ha podido obtener la previsión y todavía no hay datos guardados. Vuelve a intentarlo en unos minutos.</p>
 <p class="sub">Detalle: ${esc(detalle)}</p></div>
 </body></html>`;
-  return [{ json: { html, parte: { error: detalle }, sinDatos: true } }];
+  return [{ json: { html, parte: { error: detalle }, sinDatos: true, correoPrueba } }];
 }
 
 const NIVELES = { tranquilo: 'Tranquilo', precaucion: 'Precaución', peligro: 'Peligro' };
@@ -38,7 +49,9 @@ const bloqueIa = !ia ? '' : ia.disponible ? `
   <p>${esc(ia.resumen)}</p>
   <ul>${ia.recomendaciones.map(r => `<li>${esc(r)}</li>`).join('')}</ul>
   <p class="ia-nota">Redactado por ${esc(ia.modelo || 'la IA')}${ia.proveedor === 'ollama' ? ' (modelo local, Ollama)' : ''} a partir de los datos de abajo y comprobado antes de publicarlo. Las cifras y las alertas son las de las tarjetas.</p>
-</div>` : `<p class="ia-no">Resumen con IA no disponible: ${esc(ia.motivo)}. Los datos de abajo están completos.</p>`;
+</div>` : ia.enPreparacion
+  ? `<p class="ia-no">El resumen con IA se está redactando y estará en la próxima visita. Los datos de abajo están completos.</p>`
+  : `<p class="ia-no">Resumen con IA no disponible: ${esc(ia.motivo)}. Los datos de abajo están completos.</p>`;
 const tarjetas = p.dias.map(x => `
   <div class="card ${x.alertas.length ? 'alerta' : 'ok'}">
     <h2>${esc(dia(x.fecha))}</h2>
@@ -75,4 +88,4 @@ ${bloqueIa}
 ${p.caducado ? '<div class="caducado"><b>Atención:</b> estos datos tienen más de 24 horas y pueden no estar actualizados.</div>' : ''}
 <div class="grid">${tarjetas || '<p>No hay previsión vigente para hoy ni los próximos días.</p>'}</div>
 </body></html>`;
-return [{ json: { html, parte: p, sinDatos: false } }];
+return [{ json: { html, parte: p, sinDatos: false, correoPrueba } }];

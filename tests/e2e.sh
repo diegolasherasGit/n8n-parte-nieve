@@ -36,8 +36,9 @@ curl -s -o /dev/null --max-time 60 "$N8N/webhook/parte-nieve"
 [ "$(correos)" = "$antes" ] && ok "visitar la web y el JSON no envía correos" || falla "se han enviado correos al visitar la web o el JSON"
 
 prueba=$(curl -s --max-time 60 "$N8N/webhook/parte-nieve-probar-correo")
-[[ "$prueba" == *'"correo": "enviado a'* ]] && ok "webhook de prueba: correo enviado" || falla "webhook de prueba: $(grep '"correo"' <<<"$prueba" | xargs)"
-for i in $(seq 1 10); do [ "$(correos)" -gt "$antes" ] && break; sleep 1; done
+[[ "$prueba" == *'"correo": "enviándose a'* ]] && ok "webhook de prueba: responde que lo envía" || falla "webhook de prueba: $(grep '"correo"' <<<"$prueba" | xargs)"
+# El correo sale después de responder (y después de la IA, si la hay): hasta 4 min con un modelo local
+for i in $(seq 1 240); do [ "$(correos)" -gt "$antes" ] && break; sleep 1; done
 nuevos=$(( $(correos) - antes ))
 asunto=$(curl -s --max-time 10 "$MAILPIT/api/v1/messages" | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>console.log((JSON.parse(d).messages[0]||{}).Subject||''))")
 [[ "$nuevos" -eq 1 && "$asunto" == "[Prueba] Parte de nieve "* ]] && ok "Mailpit lo ha recibido: $asunto" || falla "Mailpit no ha recibido el correo ($nuevos nuevos)"

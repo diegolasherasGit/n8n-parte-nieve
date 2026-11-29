@@ -26,13 +26,12 @@ Proyecto de **automatización con n8n + API REST + Docker**: genera cada día un
 
 ```
 Cada dia 07:30 · Webhook JSON · Webhook web · Webhook probar correo
- └─► Configuracion ─► Open-Meteo API ─► Generar parte ─► Preparar IA ─► ¿Llamar a la IA?
-       sí ─► ¿Claude u Ollama? ─► Claude API / Ollama local ─┐
-       no ───────────────────────────────────────────────────┴─► Validar IA ─► Generar respuesta
-                                                                                ├─► Preparar correo ─► Enviar correo
-                                                                                └─► Responder
+ └─► Configuracion ─► Open-Meteo API ─► Generar parte ─► Preparar IA ─► Generar respuesta
+       ├─► Responder                                   (1.º la página contesta ya)
+       └─► ¿Llamar a la IA? ─► Claude API / Ollama local ─► Validar IA ─► Preparar correo ─► Enviar correo
+                                                                         (2.º la IA, y el correo con el resumen)
 ```
-Todos los disparadores comparten la misma cadena. *Preparar correo* solo deja pasar la ejecución de las 07:30 con alertas o el webhook de prueba: visitar la web o el JSON nunca envía correos. *Responder* envía JSON o HTML según el webhook que se llamó; en la ejecución de las 07:30 no hay nadie esperando y no hace nada (sirve para refrescar los datos de respaldo).
+Todos los disparadores comparten la misma cadena. La página **no espera a la IA**: *Responder* va antes y la IA trabaja después ([detalles](#resumen-con-ia)). *Preparar correo* solo deja pasar la ejecución de las 07:30 con alertas o el webhook de prueba: visitar la web o el JSON nunca envía correos. *Responder* envía JSON o HTML según el webhook que se llamó; en la ejecución de las 07:30 no hay nadie esperando y no hace nada (sirve para refrescar los datos de respaldo).
 
 ## Ejecutarlo
 Solo hace falta Docker. Sin cuentas, sin claves y sin pasos manuales:
@@ -62,7 +61,7 @@ Para pararlo: `docker compose down` (con `-v` borra también los datos de n8n).
 - **Ante un fallo, responder con lo que se sabe.** Reintentos con tiempo límite (si la API se cuelga, se responde en unos 35 s y no en 15 min), validación de los datos de la API, datos de respaldo que avisan cuando tienen más de 24 h y un 503 explícito cuando no hay nada. La respuesta siempre indica de dónde salen los datos.
 - **Configuración por variables de entorno, con valores por defecto.** El mismo flujo sirve para otra estación u otros umbrales sin tocarlo, y no hay que configurar nada para probarlo.
 - **Arranque reproducible y sin pasos manuales.** Versión de n8n fijada, flujo con id fijo que `n8n-init` importa y publica en cada arranque (sin duplicarlo) y Mailpit para probar el correo sin cuentas reales. La prueba de extremo a extremo lo comprueba en cada push.
-- **La IA redacta, el sistema decide.** Las alertas y las cifras las calcula el código; el modelo solo las explica. Su respuesta tiene un formato fijo (salida estructurada) y se valida en código (formato, coherencia con las alertas y que no invente cifras) antes de publicarla. Si no pasa, el parte sale igual sin el resumen.
+- **La IA redacta, el sistema decide, y la página no la espera.** Las alertas y las cifras las calcula el código; el modelo solo las explica, y lo hace después de responder. Su respuesta tiene un formato fijo (salida estructurada) y se valida en código (formato, coherencia con las alertas y que no invente cifras) antes de publicarla. Si no pasa, el parte sale igual sin el resumen.
 - **Los secretos, fuera del repositorio y del flujo.** La contraseña del correo y la clave de la API de Anthropic solo están en el `.env` (ignorado por git) y en `n8n-init`, que crea las credenciales cifradas; el servicio `n8n` no las recibe. El webhook que envía correos sin contraseña viene desactivado por defecto en el código.
 
 ## Configuración
@@ -114,10 +113,12 @@ La contraseña tiene que ser una **contraseña de aplicación** (cuenta de Googl
 ## Resumen con IA
 El parte puede incluir un resumen redactado con IA: titular, 2 o 3 frases, recomendaciones y un nivel (tranquilo / precaución / peligro). Sale en la página web, en el JSON (campo `ia`) y en el correo. Se elige el proveedor con `IA_PROVEEDOR` en el `.env`:
 
-| Proveedor | Cómo activarlo | Coste | Velocidad |
+| Proveedor | Cómo activarlo | Coste | Redactar un resumen |
 |---|---|---|---|
 | `anthropic` (por defecto) | `ANTHROPIC_API_KEY=sk-ant-...` | ~1 céntimo por resumen con Claude Opus 5.5 | unos segundos |
 | `ollama` (local) | `IA_PROVEEDOR=ollama` y `COMPOSE_PROFILES=ia-local` | gratis, sin cuenta; descarga unos GB la primera vez | sin tarjeta gráfica, de 20 s a 1 min |
+
+En los dos casos la página responde al momento: el tiempo de la tabla es lo que tarda el resumen en estar listo.
 
 Sin ninguno de los dos, el parte sale igual con la nota "resumen con IA no disponible".
 
@@ -128,6 +129,7 @@ Ollama sirve para probarlo todo gratis, pero el modelo por defecto (`qwen2.5:3b`
 
 Cómo está hecho:
 - **Preparar IA** (`src/preparar_ia.js`) envía al modelo solo los datos ya calculados, con las alertas que ha decidido el sistema, y pide una **salida estructurada**: el mismo esquema JSON para los dos proveedores (`output_config.format` en Claude, `format` en Ollama). Si los datos no han cambiado, reutiliza el texto guardado, sin coste ni espera.
+- **La página no espera a la IA.** *Generar respuesta* y *Responder* van antes. Si hay un resumen guardado para la situación actual, sale; si no, sale el parte con la nota "el resumen se está redactando". Después de responder, la IA lo redacta y se guarda para la siguiente visita. La ejecución de las 07:30 lo deja listo cada mañana, y el correo sale después de la IA, así que lo incluye.
 - **Claude API** y **Ollama local** son nodos HTTP. La clave de Anthropic solo la tiene la credencial de n8n: los nodos de código solo saben si hay clave (`ANTHROPIC_CONFIGURADA`).
 - **Validar IA** (`src/validar_ia.js`) no se fía de la respuesta, venga del modelo que venga. Comprueba:
   - el formato y las longitudes;
