@@ -68,6 +68,21 @@ if (errores.length) return noDisponible(`la respuesta no cumple el formato (${er
 if (parte.hayAlertas && out.nivel === 'tranquilo') return noDisponible('el texto dice "tranquilo" pero hay alertas');
 if (!parte.hayAlertas && out.nivel !== 'tranquilo') return noDisponible('el texto avisa de un peligro, pero no hay alertas');
 
+// El nivel puede ser "tranquilo" y el texto contradecirlo (caso real con un modelo pequeño: titular
+// "Alerta de nieve" en un día sin alertas). Si el sistema no ha detectado alertas, el texto no puede
+// hablar de alertas, peligro o cierres, salvo en negativo ("sin alertas", "no hay riesgo de cierre").
+// Es una comprobación por palabras: caza los errores más probables, no entiende el texto.
+if (!parte.hayAlertas) {
+  const L = '\\p{L}'; // letras, incluidas las acentuadas (\b de JavaScript no las reconoce)
+  const ALARMA = `(?:alertas?|peligros[oa]s?|peligros?|cierres?|cerrar(?:án|a)?|cerrad[oa]s?)`;
+  const NEGACION = `(?:sin|ningun[oa]?|ningún|no hay|no habrá|no se esperan?|no se prevén|no se prevé|tampoco)`;
+  const conNegacion = new RegExp(`(?<!${L})${NEGACION}(?:\\s+[${L}]+){0,3}?\\s+${ALARMA}(?!${L})`, 'giu');
+  const alarma = new RegExp(`(?<!${L})${ALARMA}(?!${L})`, 'iu');
+  const texto = [out.titular, out.resumen, ...out.recomendaciones].join(' \n ').replace(conNegacion, ' ');
+  const palabra = texto.match(alarma);
+  if (palabra) return noDisponible(`el texto habla de "${palabra[0].toLowerCase()}", pero no hay alertas`);
+}
+
 // Ninguna cifra inventada: cada número del texto tiene que salir de los datos: los exactos del parte,
 // los redondeados que vio el modelo, los umbrales o el día del mes.
 const permitidos = [];

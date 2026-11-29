@@ -122,7 +122,7 @@ En los dos casos la página responde al momento: el tiempo de la tabla es lo que
 
 Sin ninguno de los dos, el parte sale igual con la nota "resumen con IA no disponible".
 
-Ollama sirve para probarlo todo gratis, pero el modelo por defecto (`qwen2.5:3b`) es pequeño. En las pruebas acertó las cifras y el nivel, pero a veces se salta instrucciones: comentó la disponibilidad de las pistas aunque no está en los datos. La validación detecta cifras inventadas y niveles incoherentes, no cada matiz del texto; para producción, Claude.
+Ollama sirve para probarlo todo gratis, pero el modelo por defecto (`qwen2.5:3b`) es pequeño. En las pruebas acertó las cifras y el nivel, pero a veces se salta instrucciones: comentó la disponibilidad de las pistas aunque no está en los datos. La validación detecta cifras inventadas, niveles incoherentes y palabras de alerta en días sin alertas (esa comprobación se añadió tras ver a Ollama titular "Alerta de nieve" un día sin alertas), pero no entiende cada matiz del texto; para producción, Claude.
 
 ![Parte con el resumen redactado por un modelo local (Ollama)](captura_ia.png)
 *Salida real de `qwen2.5:3b` en local (Ollama, sin tarjeta gráfica). Cifras y nivel correctos, validados. Pero dice "no se esperan rachas de viento" con rachas de 41,5 km/h (por debajo del umbral de 70) y habla de las pistas: es el límite de un modelo pequeño descrito arriba.*
@@ -135,6 +135,7 @@ Cómo está hecho:
 - **Validar IA** (`src/validar_ia.js`) no se fía de la respuesta, venga del modelo que venga. Comprueba:
   - el formato y las longitudes;
   - que el nivel cuadre con las alertas;
+  - que, si no hay alertas, el texto no hable de alertas, peligro ni cierres (salvo en negativo: "sin alertas");
   - que **cada cifra del texto esté en los datos**.
 
   Si algo falla, el parte se publica sin el resumen e indica el motivo: sin clave, clave no válida, servicio caído o lento, modelo que rechaza la petición, respuesta cortada, formato incorrecto o cifras inventadas.

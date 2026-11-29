@@ -716,3 +716,31 @@ test('webhook de prueba: se responde antes de enviar, diciendo si se enviara', (
   const sinDatos = ejecutarNodo('generar_respuesta.js', { error: 'x' }, {}, { env: ENV_CORREO });
   assert.strictEqual(sinDatos.correoPrueba, 'no enviado: no hay datos del tiempo');
 });
+
+// ---------- el texto no puede hablar de alertas si no las hay ----------
+test('IA: rechaza palabras de alerta en un dia sin alertas (caso real de Ollama)', () => {
+  const motivo = salida => validarIa(prepararIa(parteFijo(0, 30, -3)), respuestaApi({ ...TRANQUILO, ...salida })).ia;
+  // El titular real que dejo pasar la version anterior: nivel "tranquilo", pero el texto dice "Alerta"
+  assert.strictEqual(motivo({ titular: 'Alerta de nieve: Formigal-Panticosa sin nieve' }).motivo, 'el texto habla de "alerta", pero no hay alertas');
+  assert.strictEqual(motivo({ resumen: 'Posible cierre de remontes el domingo.' }).motivo, 'el texto habla de "cierre", pero no hay alertas');
+  assert.strictEqual(motivo({ recomendaciones: ['Cuidado: la bajada es peligrosa.'] }).motivo, 'el texto habla de "peligrosa", pero no hay alertas');
+  assert.strictEqual(motivo({ resumen: 'Los remontes podrían cerrarse... o no: CERRADOS.' }).motivo, 'el texto habla de "cerrados", pero no hay alertas');
+});
+
+test('IA: las negaciones si se aceptan ("sin alertas", "no hay riesgo de cierre")', () => {
+  const ok = salida => validarIa(prepararIa(parteFijo(0, 30, -3)), respuestaApi({ ...TRANQUILO, ...salida })).ia;
+  for (const frase of ['Domingo sin alertas', 'Ninguna alerta para el domingo', 'Sin ningún peligro a la vista',
+    'No se esperan alertas', 'No hay riesgo de cierre de remontes', 'Ningún aviso ni alerta']) {
+    const r = ok({ titular: frase });
+    assert.strictEqual(r.disponible, true, `${frase}: ${r.motivo}`);
+  }
+  // Palabras que solo se parecen no cuentan
+  assert.strictEqual(ok({ resumen: 'Día alertado... no: día despejado y tranquilo.' }).disponible, true);
+});
+
+test('IA: con alertas reales, hablar de alertas es correcto', () => {
+  const r = validarIa(prepararIa(parteFijo(0, 85, -3)), respuestaApi({
+    titular: 'Alerta por viento el domingo', resumen: 'Rachas de hasta 85 km/h: posible cierre de remontes.', nivel: 'peligro', recomendaciones: ['Consulta el estado de los remontes.'],
+  }));
+  assert.strictEqual(r.ia.disponible, true, r.ia.motivo);
+});
