@@ -123,6 +123,9 @@ Sin ninguno de los dos, el parte sale igual con la nota "resumen con IA no dispo
 
 Ollama sirve para probarlo todo gratis, pero el modelo por defecto (`qwen2.5:3b`) es pequeño. En las pruebas acertó las cifras y el nivel, pero a veces se salta instrucciones: comentó la disponibilidad de las pistas aunque no está en los datos. La validación detecta cifras inventadas y niveles incoherentes, no cada matiz del texto; para producción, Claude.
 
+![Parte con el resumen redactado por un modelo local (Ollama)](captura_ia.png)
+*Salida real de `qwen2.5:3b` en local (Ollama, sin tarjeta gráfica). Cifras y nivel correctos, validados. Pero dice "no se esperan rachas de viento" con rachas de 41,5 km/h (por debajo del umbral de 70) y habla de las pistas: es el límite de un modelo pequeño descrito arriba.*
+
 Cómo está hecho:
 - **Preparar IA** (`src/preparar_ia.js`) envía al modelo solo los datos ya calculados, con las alertas que ha decidido el sistema, y pide una **salida estructurada**: el mismo esquema JSON para los dos proveedores (`output_config.format` en Claude, `format` en Ollama). Si los datos no han cambiado, reutiliza el texto guardado, sin coste ni espera.
 - **Claude API** y **Ollama local** son nodos HTTP. La clave de Anthropic solo la tiene la credencial de n8n: los nodos de código solo saben si hay clave (`ANTHROPIC_CONFIGURADA`).
