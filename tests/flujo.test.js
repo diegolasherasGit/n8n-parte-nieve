@@ -58,3 +58,19 @@ test('workflow: una sola cadena para los tres disparadores', () => {
   // Sin timeout n8n espera hasta 5 minutos por intento
   assert.strictEqual(nodo('Open-Meteo API').parameters.options.timeout, 10000);
 });
+
+test('lienzo: ningun nodo se solapa con otro ni con las notas', () => {
+  for (const archivo of ['workflow_parte_nieve.json', 'workflow_vigilancia.json']) {
+    const wf = JSON.parse(fs.readFileSync(path.join(__dirname, '..', archivo), 'utf8'));
+    // Cada nodo ocupa unos 100 x 100 px (mas su nombre debajo); cada nota, su ancho x alto
+    const cajas = wf.nodes.map(n => n.type === 'n8n-nodes-base.stickyNote'
+      ? { n: n.name, x: n.position[0], y: n.position[1], w: n.parameters.width, h: n.parameters.height, nota: true }
+      : { n: n.name, x: n.position[0], y: n.position[1], w: 100, h: 120 });
+    for (let i = 0; i < cajas.length; i++) for (let j = i + 1; j < cajas.length; j++) {
+      const a = cajas[i], b = cajas[j];
+      const solapan = a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+      assert.ok(!solapan, `${archivo}: "${a.n}" se solapa con "${b.n}"`);
+    }
+    assert.ok(cajas.some(c => c.nota), `${archivo}: tiene notas que explican el lienzo`);
+  }
+});

@@ -130,6 +130,38 @@
           "name": "SMTP parte de nieve"
         }
       }
+    },
+    {
+      "parameters": {
+        "content": "## Si el parte falla\nn8n lanza este flujo cuando una ejecución del parte falla de verdad, y avisa por correo con el nodo y el error.",
+        "width": 900,
+        "height": 130,
+        "color": 3
+      },
+      "id": "n1",
+      "name": "Nota n1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -160
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Cada mañana\nConsulta el estado del parte y, si algo está fallando, avisa por correo.",
+        "width": 900,
+        "height": 110,
+        "color": 4
+      },
+      "id": "n2",
+      "name": "Nota n2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        120
+      ]
     }
   ],
   "connections": {

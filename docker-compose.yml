@@ -118,6 +118,11 @@ services:
       - GENERIC_TIMEZONE=Europe/Madrid
       - TZ=Europe/Madrid
       - N8N_SECURE_COOKIE=false   # solo para uso local por http
+      # Demo limpia: sin el cuestionario inicial de n8n, sin telemetría y sin avisos de versión ni banners
+      - N8N_PERSONALIZATION_ENABLED=false
+      - N8N_DIAGNOSTICS_ENABLED=false
+      - N8N_VERSION_NOTIFICATIONS_ENABLED=false
+      - N8N_HIRING_BANNER_ENABLED=false
       # Cuenta del editor creada automaticamente (sin formulario de registro).
       # La contrasena va cifrada con bcrypt; los $ se escriben $$ en docker-compose.
       - N8N_INSTANCE_OWNER_MANAGED_BY_ENV=true

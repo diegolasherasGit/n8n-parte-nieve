@@ -238,6 +238,45 @@ const wf = {
   // Si una ejecucion falla de verdad, n8n lanza el flujo de vigilancia
   settings: { executionOrder: 'v1', errorWorkflow: 'ParteNieveVigila' },
 };
+
+// ---------- Disposicion en el lienzo ----------
+// Todas las posiciones en una tabla, por carriles, para que el editor de n8n se lea de un vistazo.
+// Ojo: en "Generar respuesta", n8n ejecuta las ramas de arriba a abajo, asi que Responder (arriba) va
+// antes que el historico, y el historico antes que la IA (abajo). Un test comprueba ese orden y que
+// ningun nodo se solape con otro.
+const X = i => 240 + i * 220;               // columnas
+const POSICIONES = {
+  // Carril 1: el parte (y respuesta inmediata)
+  'Cada dia 07:30': [0, 40], 'Webhook JSON': [0, 180], 'Webhook pagina web': [0, 320], 'Webhook probar correo': [0, 460],
+  'Configuracion': [X(0), 250], 'Open-Meteo API': [X(1), 250], 'Generar parte': [X(2), 250],
+  'Preparar IA': [X(3), 250], 'Generar respuesta': [X(4), 250], 'Responder': [X(5), 100],
+  // Carril 2: historico en PostgreSQL y mediciones de AEMET
+  'Preparar historico': [X(5), 300], 'Guardar historico': [X(6), 300], 'Preparar AEMET': [X(7), 300],
+  'AEMET pedir': [X(8), 300], 'AEMET datos': [X(9), 300], 'Combinar AEMET': [X(10), 300], 'Guardar AEMET': [X(11), 300],
+  // Carril 3: resumen con IA y correo
+  '¿Llamar a la IA?': [X(5), 610], '¿Claude u Ollama?': [X(6), 560], 'Claude API': [X(7), 470], 'Ollama local': [X(7), 660],
+  'Validar IA': [X(8), 610], 'Preparar correo': [X(9), 610], 'Enviar correo': [X(10), 610],
+  // Carril 4: consulta del historico
+  'Webhook historico': [0, 860], 'Webhook historico web': [0, 1000], 'Configuracion historico': [X(0), 930],
+  'Leer historico': [X(1), 930], 'Generar historico': [X(2), 930], 'Responder historico': [X(3), 930],
+  // Carril 5: estado (para la vigilancia)
+  'Webhook estado': [0, 1260], 'Configuracion estado': [X(0), 1260], 'Generar estado': [X(1), 1260], 'Responder estado': [X(2), 1260],
+};
+for (const n of wf.nodes) {
+  if (!POSICIONES[n.name]) throw new Error(`Falta la posicion de "${n.name}" en POSICIONES`);
+  n.position = POSICIONES[n.name];
+}
+// Notas en el lienzo: que es cada carril
+const nota = (id, texto, [x, y], [ancho, alto], color) => ({ parameters: { content: texto, width: ancho, height: alto, color },
+  id, name: `Nota ${id}`, type: 'n8n-nodes-base.stickyNote', typeVersion: 1, position: [x, y] });
+// Titulos pequenos para cada carril, sin tapar ningun nodo (un test lo comprueba)
+wf.nodes.push(
+  nota('n1', '## 1 · El parte\nCada día a las 07:30 o por webhook: Open-Meteo, alertas y **respuesta inmediata**. Todo lo que hay a la derecha de *Generar respuesta* va después de responder: nadie espera.', [-60, -170], [1500, 150], 1),
+  nota('n2', '## 2 · Histórico y AEMET\nGuarda los días en PostgreSQL y, con clave de AEMET (cada 6 h), las mediciones de la estación de Formigal.', [X(6) - 40, 150], [1260, 130], 5),
+  nota('n3', '## 3 · Resumen con IA y correo\nClaude u Ollama redactan el resumen; *Validar IA* lo comprueba; el correo de alertas sale con él.', [X(5) - 40, 800], [1300, 130], 4),
+  nota('n4', '## 4 · Consulta del histórico\nPágina con gráfico y JSON, leídos de PostgreSQL.', [-60, 730], [1000, 120], 6),
+  nota('n5', '## 5 · Estado\nCómo está cada parte; lo consulta la vigilancia cada mañana.', [-60, 1130], [800, 120], 2),
+);
 fs.writeFileSync('workflow_parte_nieve.json', JSON.stringify(wf, null, 2));
 console.log('workflow_parte_nieve.json generado');
 
@@ -277,5 +316,9 @@ const vigilancia = {
   },
   settings: { executionOrder: 'v1' },
 };
+vigilancia.nodes.push(
+  nota('n1', '## Si el parte falla\nn8n lanza este flujo cuando una ejecución del parte falla de verdad, y avisa por correo con el nodo y el error.', [-60, -160], [900, 130], 3),
+  nota('n2', '## Cada mañana\nConsulta el estado del parte y, si algo está fallando, avisa por correo.', [-60, 120], [900, 110], 4),
+);
 fs.writeFileSync('workflow_vigilancia.json', JSON.stringify(vigilancia, null, 2));
 console.log('workflow_vigilancia.json generado');

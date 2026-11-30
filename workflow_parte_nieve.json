@@ -19,7 +19,7 @@
       "typeVersion": 1.2,
       "position": [
         0,
-        0
+        40
       ]
     },
     {
@@ -36,7 +36,7 @@
       "typeVersion": 2,
       "position": [
         0,
-        200
+        180
       ]
     },
     {
@@ -53,7 +53,7 @@
       "typeVersion": 2,
       "position": [
         0,
-        400
+        320
       ]
     },
     {
@@ -70,7 +70,7 @@
       "typeVersion": 2,
       "position": [
         0,
-        600
+        460
       ]
     },
     {
@@ -82,8 +82,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        260,
-        300
+        240,
+        250
       ]
     },
     {
@@ -100,7 +100,7 @@
       "typeVersion": 2,
       "position": [
         0,
-        900
+        860
       ]
     },
     {
@@ -117,7 +117,7 @@
       "typeVersion": 2,
       "position": [
         0,
-        1100
+        1000
       ]
     },
     {
@@ -129,8 +129,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        260,
-        1000
+        240,
+        930
       ]
     },
     {
@@ -146,8 +146,8 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.8,
       "position": [
-        520,
-        1000
+        460,
+        930
       ],
       "credentials": {
         "postgres": {
@@ -167,8 +167,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2080,
-        350
+        1780,
+        300
       ]
     },
     {
@@ -185,8 +185,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        2340,
-        350
+        2000,
+        300
       ],
       "credentials": {
         "httpHeaderAuth": {
@@ -211,8 +211,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        2600,
-        350
+        2220,
+        300
       ],
       "retryOnFail": true,
       "maxTries": 3,
@@ -228,8 +228,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2860,
-        350
+        2440,
+        300
       ]
     },
     {
@@ -245,8 +245,8 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.8,
       "position": [
-        3120,
-        350
+        2660,
+        300
       ],
       "credentials": {
         "postgres": {
@@ -270,7 +270,7 @@
       "typeVersion": 2,
       "position": [
         0,
-        1400
+        1260
       ]
     },
     {
@@ -282,8 +282,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        260,
-        1400
+        240,
+        1260
       ]
     },
     {
@@ -295,8 +295,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        520,
-        1400
+        460,
+        1260
       ]
     },
     {
@@ -319,8 +319,8 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        780,
-        1400
+        680,
+        1260
       ]
     },
     {
@@ -332,8 +332,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        780,
-        1000
+        680,
+        930
       ]
     },
     {
@@ -357,8 +357,8 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        1040,
-        1000
+        900,
+        930
       ]
     },
     {
@@ -406,8 +406,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        520,
-        300
+        460,
+        250
       ],
       "retryOnFail": true,
       "maxTries": 3,
@@ -423,8 +423,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        780,
-        300
+        680,
+        250
       ],
       "onError": "continueRegularOutput"
     },
@@ -437,8 +437,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1040,
-        300
+        900,
+        250
       ]
     },
     {
@@ -450,8 +450,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1300,
-        300
+        1120,
+        250
       ]
     },
     {
@@ -484,8 +484,8 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1560,
-        500
+        1340,
+        610
       ]
     },
     {
@@ -517,8 +517,8 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1820,
-        400
+        1560,
+        560
       ]
     },
     {
@@ -552,8 +552,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        2080,
-        300
+        1780,
+        470
       ],
       "credentials": {
         "anthropicApi": {
@@ -579,8 +579,8 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        2080,
-        500
+        1780,
+        660
       ],
       "onError": "continueRegularOutput"
     },
@@ -593,8 +593,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2340,
-        500
+        2000,
+        610
       ]
     },
     {
@@ -606,8 +606,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1560,
-        350
+        1340,
+        300
       ]
     },
     {
@@ -623,8 +623,8 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.8,
       "position": [
-        1820,
-        350
+        1560,
+        300
       ],
       "credentials": {
         "postgres": {
@@ -656,8 +656,8 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        1560,
-        200
+        1340,
+        100
       ]
     },
     {
@@ -669,8 +669,8 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2600,
-        500
+        2220,
+        610
       ]
     },
     {
@@ -690,8 +690,8 @@
       "type": "n8n-nodes-base.emailSend",
       "typeVersion": 2.1,
       "position": [
-        2860,
-        500
+        2440,
+        610
       ],
       "credentials": {
         "smtp": {
@@ -699,6 +699,86 @@
           "name": "SMTP parte de nieve"
         }
       }
+    },
+    {
+      "parameters": {
+        "content": "## 1 · El parte\nCada día a las 07:30 o por webhook: Open-Meteo, alertas y **respuesta inmediata**. Todo lo que hay a la derecha de *Generar respuesta* va después de responder: nadie espera.",
+        "width": 1500,
+        "height": 150,
+        "color": 1
+      },
+      "id": "n1",
+      "name": "Nota n1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -170
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2 · Histórico y AEMET\nGuarda los días en PostgreSQL y, con clave de AEMET (cada 6 h), las mediciones de la estación de Formigal.",
+        "width": 1260,
+        "height": 130,
+        "color": 5
+      },
+      "id": "n2",
+      "name": "Nota n2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1520,
+        150
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3 · Resumen con IA y correo\nClaude u Ollama redactan el resumen; *Validar IA* lo comprueba; el correo de alertas sale con él.",
+        "width": 1300,
+        "height": 130,
+        "color": 4
+      },
+      "id": "n3",
+      "name": "Nota n3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1300,
+        800
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 4 · Consulta del histórico\nPágina con gráfico y JSON, leídos de PostgreSQL.",
+        "width": 1000,
+        "height": 120,
+        "color": 6
+      },
+      "id": "n4",
+      "name": "Nota n4",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        730
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 5 · Estado\nCómo está cada parte; lo consulta la vigilancia cada mañana.",
+        "width": 800,
+        "height": 120,
+        "color": 2
+      },
+      "id": "n5",
+      "name": "Nota n5",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        1130
+      ]
     }
   ],
   "connections": {
