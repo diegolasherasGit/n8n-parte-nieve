@@ -48,7 +48,9 @@ El flujo en el editor de n8n está organizado por carriles con notas ([ver el fl
 
 [![Carriles 2 y 3: histórico y AEMET; resumen con IA y correo, después de responder](docs/img/flujo_2_despues.png)](docs/img/flujo_2_despues.png?raw=true)
 
-Además, el flujo tiene dos carriles más: la **consulta del histórico** (página con gráfico y JSON) y el **estado** de cada parte, que usa el flujo de **vigilancia** para avisar por correo si algo falla.
+**4 y 5 · Consultas:** la página del histórico con su gráfico (y el JSON), leídos de PostgreSQL; y el estado de cada parte, que usa el flujo de **vigilancia** para avisar por correo si algo falla.
+
+[![Carriles 4 y 5: consulta del histórico y estado](docs/img/flujo_3_consultas.png)](docs/img/flujo_3_consultas.png?raw=true)
 
 [![Histórico con gráfico de nieve, rachas y temperaturas](docs/img/historico.png)](docs/img/historico.png?raw=true)
 *Histórico de los últimos 30 días con mediciones de la estación de AEMET de Formigal (captura del 30/11/2026). Fuente: AEMET.*
