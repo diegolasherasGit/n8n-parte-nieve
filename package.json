@@ -1,0 +1,16 @@
+{
+  "name": "n8n-parte-nieve",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Parte de nieve automático con n8n: alertas, IA validada, histórico en PostgreSQL con mediciones de AEMET y vigilancia. Sin dependencias: solo Node y Docker.",
+  "license": "MIT",
+  "author": "Diego Lasheras",
+  "repository": "github:diegolasherasGit/n8n-parte-nieve",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "test": "node --test",
+    "build": "node build_workflow.js",
+    "start": "docker compose up -d",
+    "e2e": "bash tests/e2e.sh"
+  }
+}

@@ -130,6 +130,8 @@ workflow_vigilancia.json    flujo de vigilancia (lo importa n8n-init)
 docker-compose.yml      n8n + Mailpit + n8n-init, todo con un comando (+ Ollama, opcional)
 docker/init.sh          credenciales (SMTP y Anthropic), importa y publica el flujo al arrancar
 .env.example            plantilla del .env (todo opcional)
+package.json            comandos: npm test, npm run build, npm start, npm run e2e (sin dependencias)
+LICENSE                 licencia MIT
 docs/                   esta documentación
 ```
 Si cambias el código de `src/`, regenera el flujo y reinicia: `node build_workflow.js && docker compose up -d` (`n8n-init` importa la versión nueva).
