@@ -764,7 +764,7 @@ test('historico: el parte es de hoy en adelante y el registro lleva todos los di
   const p = ejecutarNodo('generar_parte.js', conPasados());
   assert.deepStrictEqual(p.dias.map(d => d.fecha), [diaMadrid(0), diaMadrid(1)]);
   assert.deepStrictEqual(p.registro.map(d => [d.fecha, d.tipo]),
-    [[diaMadrid(-2), 'registrado'], [diaMadrid(-1), 'registrado'], [diaMadrid(0), 'previsto'], [diaMadrid(1), 'previsto']]);
+    [[diaMadrid(-2), 'estimado'], [diaMadrid(-1), 'estimado'], [diaMadrid(0), 'previsto'], [diaMadrid(1), 'previsto']]);
   // Las alertas de los dias pasados se calculan igual (nevada hace 2 dias, frio ayer)
   assert.ok(p.registro[0].alertas[0].startsWith('NEVADA'));
   assert.ok(p.registro[1].alertas[0].startsWith('FRÍO'));
@@ -813,20 +813,20 @@ test('historico: nodo de PostgreSQL, consulta parametrizada y esquema', () => {
 
 // ---------- pagina y JSON del historico ----------
 const DIAS_HIST = [
-  { fecha: '2026-11-28', tipo: 'registrado', tmin: -12.5, tmax: 1, nieve_cm: 15, racha_kmh: 40, alertas: ['NEVADA FUERTE (>= 10 cm)', 'FRÍO INTENSO (<= -10 °C)'] },
-  { fecha: '2026-11-29', tipo: 'registrado', tmin: -3, tmax: 4, nieve_cm: 0.4, racha_kmh: 75, alertas: ['VIENTO FUERTE: posible cierre de remontes (rachas >= 70 km/h)'] },
+  { fecha: '2026-11-28', tipo: 'estimado', tmin: -12.5, tmax: 1, nieve_cm: 15, racha_kmh: 40, alertas: ['NEVADA FUERTE (>= 10 cm)', 'FRÍO INTENSO (<= -10 °C)'] },
+  { fecha: '2026-11-29', tipo: 'medido', tmin: -3, tmax: 4, nieve_cm: 0.4, racha_kmh: 75, alertas: ['VIENTO FUERTE: posible cierre de remontes (rachas >= 70 km/h)'] },
   { fecha: '2026-11-30', tipo: 'previsto', tmin: -2, tmax: 6, nieve_cm: 0, racha_kmh: 30, alertas: [] },
 ];
 const historicoCon = (json, env = {}) => ejecutarNodo('generar_historico.js', json, {}, {
   nodos: { 'Configuracion historico': ejecutarNodo('configuracion.js', {}, {}, { env }) } });
 
-test('historico: JSON con resumen de los dias registrados (no de la prevision)', () => {
+test('historico: JSON con resumen de los dias pasados (no de la prevision)', () => {
   const r = historicoCon({ dias: DIAS_HIST });
   assert.strictEqual(r.sinDatos, false);
-  assert.deepStrictEqual(r.historico.resumen, { dias: 2, nieve_total_cm: 15.4, racha_max_kmh: 75, temperatura_min_c: -12.5, dias_con_alerta: 2 });
+  assert.deepStrictEqual(r.historico.resumen, { dias: 2, estimados: 1, nieve_total_cm: 15.4, racha_max_kmh: 75, temperatura_min_c: -12.5, dias_con_alerta: 2 });
   assert.strictEqual(r.historico.dias.length, 3);
   assert.deepStrictEqual(r.historico.umbrales, { nieve_cm: 10, racha_kmh: 70, frio_c: -10 });
-  assert.match(r.historico.nota, /no mediciones de una estación/);
+  assert.match(r.historico.nota, /estimación del modelo de Open-Meteo, no mediciones/);
 });
 
 test('historico: pagina con grafico, tarjetas, alertas con icono, prevision y tabla', () => {
@@ -884,4 +884,25 @@ test('historico: nodos de consulta (SQL en una fila, siempre responde)', () => {
   assert.strictEqual(leer.onError, 'continueRegularOutput');
   assert.strictEqual(leer.alwaysOutputData, true);
   assert.strictEqual(nodo('Webhook historico web').parameters.path, 'parte-nieve-historico-web');
+});
+
+test('historico: los dias estimados por el modelo se distinguen de los medidos', () => {
+  const h = historicoCon({ dias: DIAS_HIST }).html;
+  assert.ok(h.includes('estimado (modelo)') && h.includes('medido (estación)') && h.includes('<td>previsión</td>'));
+  assert.strictEqual((h.match(/class="t-nota">estimación del modelo</g) || []).length, 4, 'si hay dias estimados, las tarjetas lo dicen');
+  assert.match(h, /pueden diferir mucho de la realidad/);
+  // Si todos los dias pasados son medidos, las tarjetas no llevan la marca
+  const soloMedidos = historicoCon({ dias: DIAS_HIST.map(d => d.tipo === 'estimado' ? { ...d, tipo: 'medido' } : d) }).html;
+  assert.ok(!soloMedidos.includes('class="t-nota"'));
+});
+
+test('historico: el esquema se aplica en cada arranque y migra los datos antiguos', () => {
+  const esquema = fs.readFileSync(path.join(__dirname, '..', 'docker', 'postgres', 'esquema.sql'), 'utf8');
+  assert.match(esquema, /CREATE TABLE IF NOT EXISTS dia_meteo/);
+  assert.match(esquema, /UPDATE dia_meteo SET tipo = 'estimado' WHERE tipo = 'registrado'/);
+  assert.match(esquema, /CHECK \(tipo IN \('estimado', 'medido', 'previsto'\)\)/);
+  assert.match(esquema, /DROP CONSTRAINT IF EXISTS/, 'idempotente: se puede ejecutar en cada arranque');
+  const compose = fs.readFileSync(path.join(__dirname, '..', 'docker-compose.yml'), 'utf8');
+  assert.match(compose, /postgres-esquema:[\s\S]*ON_ERROR_STOP=1[\s\S]*\/esquema\.sql/);
+  assert.match(compose, /postgres-esquema:\s*\n\s*condition: service_completed_successfully/, 'n8n espera a que el esquema este al dia');
 });

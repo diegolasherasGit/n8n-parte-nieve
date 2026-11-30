@@ -11,7 +11,9 @@ const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'o
 const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
 const fechaCorta = f => `${Number(f.slice(8, 10))} ${MESES[Number(f.slice(5, 7)) - 1]}`;
 const diaSemana = f => DIAS[new Date(`${f}T12:00:00Z`).getUTCDay()];
-const NOTA = 'Días pasados: datos del modelo de Open-Meteo, no mediciones de una estación. Días sombreados: previsión.';
+const NOTA = 'Días pasados: estimación del modelo de Open-Meteo, no mediciones. En montaña, la nieve y el viento del modelo pueden diferir mucho de la realidad. Días sombreados: previsión.';
+// Cómo se presenta cada tipo de día (tabla y recuadro del gráfico)
+const TIPOS = { estimado: 'estimado (modelo)', medido: 'medido (estación)', previsto: 'previsión' };
 
 // Base de datos caída o sin acceso: aviso y 503.
 if (entrada.error || !Array.isArray(entrada.dias)) {
@@ -25,13 +27,15 @@ if (entrada.error || !Array.isArray(entrada.dias)) {
 }
 
 const dias = entrada.dias;
-const registrados = dias.filter(d => d.tipo === 'registrado');
-const resumen = registrados.length ? {
-  dias: registrados.length,
-  nieve_total_cm: Math.round(registrados.reduce((t, d) => t + d.nieve_cm, 0) * 10) / 10,
-  racha_max_kmh: Math.max(...registrados.map(d => d.racha_kmh)),
-  temperatura_min_c: Math.min(...registrados.map(d => d.tmin)),
-  dias_con_alerta: registrados.filter(d => d.alertas.length).length,
+// El resumen es de los días pasados (no de la previsión).
+const pasados = dias.filter(d => d.tipo !== 'previsto');
+const resumen = pasados.length ? {
+  dias: pasados.length,
+  estimados: pasados.filter(d => d.tipo === 'estimado').length,
+  nieve_total_cm: Math.round(pasados.reduce((t, d) => t + d.nieve_cm, 0) * 10) / 10,
+  racha_max_kmh: Math.max(...pasados.map(d => d.racha_kmh)),
+  temperatura_min_c: Math.min(...pasados.map(d => d.tmin)),
+  dias_con_alerta: pasados.filter(d => d.alertas.length).length,
 } : null;
 const historico = { estacion: cfg.estacion, nota: NOTA, umbrales: u, resumen, dias };
 
@@ -126,16 +130,18 @@ ${banda}${pNieve}${pRacha}${pTemp}${fechas}${alertas}
 }
 
 // ---------- página ----------
-const tarjeta = (etiqueta, valor) => `<div class="tarjeta"><div class="t-etiqueta">${esc(etiqueta)}</div><div class="t-valor">${valor}</div></div>`;
+const tarjeta = (etiqueta, valor, nota) => `<div class="tarjeta"><div class="t-etiqueta">${esc(etiqueta)}</div><div class="t-valor">${valor}</div>${nota ? `<div class="t-nota">${esc(nota)}</div>` : ''}</div>`;
+// Si alguna cifra sale de días estimados por el modelo, la tarjeta lo dice.
+const est = resumen && resumen.estimados ? 'estimación del modelo' : '';
 const tarjetas = resumen ? `<div class="tarjetas">
-${tarjeta(`Nieve acumulada (${resumen.dias} días)`, `${num(resumen.nieve_total_cm)} cm`)}
-${tarjeta('Racha máxima', `${num(resumen.racha_max_kmh)} km/h`)}
-${tarjeta('Temperatura más baja', `${num(resumen.temperatura_min_c)} °C`)}
-${tarjeta('Días con alerta', `${resumen.dias_con_alerta}`)}
+${tarjeta(`Nieve acumulada (${resumen.dias} días)`, `${num(resumen.nieve_total_cm)} cm`, est)}
+${tarjeta('Racha máxima', `${num(resumen.racha_max_kmh)} km/h`, est)}
+${tarjeta('Temperatura más baja', `${num(resumen.temperatura_min_c)} °C`, est)}
+${tarjeta('Días con alerta', `${resumen.dias_con_alerta}`, est)}
 </div>` : '';
-const filas = dias.map(d => `<tr${d.tipo === 'previsto' ? ' class="fila-prevision"' : ''}><td>${esc(diaSemana(d.fecha))} ${esc(fechaCorta(d.fecha))}</td><td>${d.tipo === 'previsto' ? 'previsión' : 'registrado'}</td>
+const filas = dias.map(d => `<tr${d.tipo === 'previsto' ? ' class="fila-prevision"' : ''}><td>${esc(diaSemana(d.fecha))} ${esc(fechaCorta(d.fecha))}</td><td>${esc(TIPOS[d.tipo] || d.tipo)}</td>
 <td class="n">${num(d.tmin)}</td><td class="n">${num(d.tmax)}</td><td class="n">${num(d.nieve_cm)}</td><td class="n">${num(d.racha_kmh)}</td><td>${esc(d.alertas.join('; ') || '—')}</td></tr>`).join('\n');
-const datosJs = JSON.stringify(dias.map(d => ({ f: `${diaSemana(d.fecha)} ${fechaCorta(d.fecha)}`, p: d.tipo === 'previsto', n: d.nieve_cm, r: d.racha_kmh, a: d.tmin, b: d.tmax, al: d.alertas })))
+const datosJs = JSON.stringify(dias.map(d => ({ f: `${diaSemana(d.fecha)} ${fechaCorta(d.fecha)}`, t: TIPOS[d.tipo] || d.tipo, n: d.nieve_cm, r: d.racha_kmh, a: d.tmin, b: d.tmax, al: d.alertas })))
   .replace(/</g, '\\u003c');
 
 const html = `<!doctype html><html lang="es"><head><meta charset="utf-8">
@@ -152,6 +158,7 @@ h1{margin:0 0 4px} .sub{color:var(--texto-2);margin:0 0 20px} a{color:var(--seri
 .tarjetas{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:16px}
 .tarjeta,.lienzo,details{background:var(--superficie);border-radius:12px;padding:14px 16px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
 .t-etiqueta{color:var(--texto-2);font-size:.9rem} .t-valor{font-size:1.6rem;font-weight:600;margin-top:4px}
+.t-nota{color:var(--texto-2);font-size:.8rem;margin-top:2px}
 .lienzo{position:relative;margin-bottom:16px} svg{width:100%;height:auto;display:block;font-size:12px}
 svg:focus{outline:2px solid var(--serie-1);outline-offset:4px}
 .rejilla{stroke:var(--rejilla);stroke-width:1} .base{stroke:var(--base);stroke-width:1}
@@ -195,7 +202,7 @@ ${n ? `${tarjetas}<div class="lienzo">${svg}<div id="tip" role="status" aria-liv
     const x = IZQ + HUECO * (i + 0.5);
     cruz.setAttribute('x1', x); cruz.setAttribute('x2', x); cruz.setAttribute('visibility', 'visible');
     tip.replaceChildren();
-    const t = document.createElement('div'); t.className = 't'; t.textContent = d.f + (d.p ? ' · previsión' : ''); tip.appendChild(t);
+    const t = document.createElement('div'); t.className = 't'; t.textContent = d.f + ' · ' + d.t; tip.appendChild(t);
     tip.appendChild(fila(css.getPropertyValue('--serie-1'), fmt(d.n) + ' cm', 'nieve'));
     tip.appendChild(fila(css.getPropertyValue('--serie-1'), fmt(d.r) + ' km/h', 'racha'));
     tip.appendChild(fila(css.getPropertyValue('--serie-2'), fmt(d.b) + ' °C', 'máxima'));

@@ -28,17 +28,29 @@ Todos los disparadores comparten la misma cadena. La página **no espera a la IA
 ## Qué arranca `docker compose up -d`
 - **mailpit**: servidor de correo de pruebas. Recibe los correos del flujo y los muestra en http://localhost:8025, sin entregarlos a nadie.
 - **n8n-init**: se ejecuta antes de n8n en cada arranque (`docker/init.sh`). Crea las credenciales (SMTP, Anthropic y PostgreSQL), importa `workflow_parte_nieve.json` y lo publica. El flujo tiene un id fijo, así que en cada arranque se actualiza en lugar de duplicarse.
-- **postgres**: base de datos del histórico (tabla `dia_meteo`, que se crea sola la primera vez con `docker/postgres/esquema.sql`). No abre ningún puerto fuera de Docker; para consultarla: `docker compose exec postgres psql -U parte_nieve parte_nieve`.
+- **postgres**: base de datos del histórico (tabla `dia_meteo`).
+- **postgres-esquema**: aplica `docker/postgres/esquema.sql` en cada arranque. Es idempotente: crea la tabla si no existe y aplica las migraciones, así que sirve igual para una instalación nueva que para actualizar una existente. No abre ningún puerto fuera de Docker; para consultarla: `docker compose exec postgres psql -U parte_nieve parte_nieve`.
 - **n8n**: arranca con la cuenta del editor ya creada (`N8N_INSTANCE_OWNER_*`) y el flujo publicado.
 - **ollama** y **ollama-modelo** (solo con el perfil `ia-local`): el modelo de IA local y la descarga del modelo la primera vez.
 
 ## Histórico en PostgreSQL
-La consulta a Open-Meteo pide también los **30 días anteriores** (`past_days=30`). El parte solo muestra de hoy en adelante; todos los días, pasados ("registrado") y previstos, se guardan en la tabla `dia_meteo` con sus alertas. Si un día ya existe se actualiza: un día previsto pasa a "registrado" cuando ya ha pasado.
+La consulta a Open-Meteo pide también los **30 días anteriores** (`past_days=30`). El parte solo muestra de hoy en adelante; todos los días, pasados ("estimado") y previstos, se guardan en la tabla `dia_meteo` con sus alertas. Si un día ya existe se actualiza: un día previsto pasa a "estimado" cuando ya ha pasado. El tipo "medido" está reservado para datos de una estación meteorológica (AEMET).
 
 - El guardado va **después de responder**: no hace esperar a nadie, y si la base de datos falla, el parte ya ha salido.
 - Solo se guarda con datos en directo, nunca con los de respaldo.
 - La consulta es **parametrizada**: los valores van como parámetros (`$1`, `$2`), nunca pegados al SQL, e inserta o actualiza todos los días en una sola sentencia (`jsonb_to_recordset` + `ON CONFLICT`).
-- Los días pasados son datos del modelo de Open-Meteo, no mediciones de una estación meteorológica.
+- Los días pasados son una **estimación del modelo** de Open-Meteo, no mediciones: la página y el JSON lo indican.
+
+### Validación de los datos
+Se comprobó que el flujo guarda y muestra los datos sin errores: los 33 días × 4 valores coinciden con la respuesta de Open-Meteo, las alertas recalculadas coinciden y el JSON, la página y el parte cuadran con la base de datos. Pero, comparando los días pasados con **otra fuente**, el reanálisis ERA5 (archivo de Open-Meteo), del 31 de octubre al 24 de noviembre de 2026:
+
+| | Este histórico (modelo de previsión) | ERA5 (reanálisis) |
+|---|---|---|
+| Temperaturas | diferencia media de 1 °C | |
+| Nieve acumulada | 4,6 cm | 20,8 cm |
+| Racha máxima | 58,7 km/h | 85,7 km/h (habría sido alerta) |
+
+Los dos son modelos y en montaña discrepan sobre todo en nieve y viento; sin mediciones no se puede saber cuál acierta. Por eso los días pasados se presentan como **estimación**. El siguiente paso es usar las mediciones de la estación de AEMET de Formigal (9445L, 1800 m), que mide temperatura, racha y precipitación (no nieve).
 
 Se consulta en dos direcciones:
 - `GET /webhook/parte-nieve-historico` → **JSON**: los días, un resumen (nieve acumulada, racha máxima, temperatura más baja, días con alerta) y los umbrales.
@@ -74,7 +86,7 @@ src/preparar_ia.js      petición a la IA (Claude u Ollama) con salida estructur
 src/validar_ia.js       validación de la respuesta de la IA (nodo Code)
 src/preparar_historico.js  días que se guardan en PostgreSQL (nodo Code)
 src/generar_historico.js   página con gráfico (SVG) y JSON del histórico (nodo Code)
-docker/postgres/esquema.sql  tabla dia_meteo (se crea sola el primer arranque)
+docker/postgres/esquema.sql  tabla dia_meteo y migraciones (se aplica en cada arranque)
 tests/parte.test.js     tests (node:test)
 tests/e2e.sh            prueba de extremo a extremo con docker compose
 build_workflow.js       genera workflow_parte_nieve.json desde src/

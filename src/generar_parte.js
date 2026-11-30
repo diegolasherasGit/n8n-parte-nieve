@@ -55,7 +55,8 @@ const todos = d.time.map((_, i) => {
 const dias = todos.filter(x => x.fecha >= hoy);
 // Para el histórico (PostgreSQL): todos los días, solo con datos en directo (no con los de respaldo).
 const registro = origen === 'en directo'
-  ? todos.map(x => ({ ...x, tipo: x.fecha < hoy ? 'registrado' : 'previsto' }))
+  // Los días pasados de Open-Meteo son una estimación de su modelo, no mediciones: "estimado".
+  ? todos.map(x => ({ ...x, tipo: x.fecha < hoy ? 'estimado' : 'previsto' }))
   : undefined;
 const hayAlertas = dias.some(x => x.alertas.length > 0);
 const resumen = dias.map(x =>

@@ -23,8 +23,7 @@ services:
     ports:
       - "8025:8025"
 
-  # Base de datos del histórico (tabla dia_meteo). La tabla se crea sola la primera vez
-  # (docker/postgres/esquema.sql). Sin puerto hacia fuera: para consultarla,
+  # Base de datos del histórico (tabla dia_meteo). Sin puerto hacia fuera: para consultarla,
   #   docker compose exec postgres psql -U parte_nieve parte_nieve
   postgres:
     image: postgres:17.12-alpine
@@ -37,12 +36,24 @@ services:
       - PGTZ=Europe/Madrid
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./docker/postgres:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U parte_nieve -d parte_nieve"]
       interval: 2s
       timeout: 5s
       retries: 30
+
+  # Crea o actualiza el esquema en cada arranque (docker/postgres/esquema.sql, idempotente: migraciones incluidas).
+  postgres-esquema:
+    image: postgres:17.12-alpine
+    restart: "no"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      - PGPASSWORD=${POSTGRES_PASSWORD:-parte-nieve-demo}
+    volumes:
+      - ./docker/postgres/esquema.sql:/esquema.sql:ro
+    entrypoint: ["psql", "-h", "postgres", "-U", "parte_nieve", "-d", "parte_nieve", "-v", "ON_ERROR_STOP=1", "-q", "-f", "/esquema.sql"]
 
   # Modelo de IA local y gratuito (opcional: solo con el perfil "ia-local").
   ollama:
@@ -96,8 +107,8 @@ services:
         condition: service_completed_successfully
       mailpit:
         condition: service_started
-      postgres:
-        condition: service_healthy
+      postgres-esquema:
+        condition: service_completed_successfully
     ports:
       - "5678:5678"
     environment:
