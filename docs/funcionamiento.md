@@ -106,7 +106,8 @@ src/preparar_aemet.js      decide si pedir las mediciones de AEMET y prepara la 
 src/combinar_aemet.js      une las mediciones de AEMET con el modelo (nodo Code)
 src/generar_historico.js   página con gráfico (SVG) y JSON del histórico (nodo Code)
 docker/postgres/esquema.sql  tabla dia_meteo y migraciones (se aplica en cada arranque)
-tests/parte.test.js     tests (node:test)
+tests/*.test.js         tests (node:test), un archivo por tema
+tests/ayuda.js          simulador de nodos Code y datos de ejemplo para los tests
 tests/e2e.sh            prueba de extremo a extremo con docker compose
 build_workflow.js       genera workflow_parte_nieve.json desde src/
 workflow_parte_nieve.json   flujo para importar en n8n
