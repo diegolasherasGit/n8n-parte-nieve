@@ -14,16 +14,10 @@ const correoPrueba = !cfg.correo.permitirPrueba ? 'no enviado: el webhook de pru
   : !hayParte ? 'no enviado: no hay datos del tiempo'
   : !cfg.correo.destino ? 'no enviado: falta CORREO_DESTINO'
   : `enviándose a ${cfg.correo.destino} (llega en unos segundos; más si se está redactando el resumen con IA)`;
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const ZONA = 'Europe/Madrid';
 const fechaHora = iso => {
   const t = new Date(iso);
   return isNaN(t) ? String(iso) : t.toLocaleString('es-ES', { timeZone: ZONA, day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit' });
-};
-// Las fechas del parte son días (AAAA-MM-DD): se leen a mediodía UTC para que la zona horaria no cambie el día.
-const dia = f => {
-  const t = new Date(`${f}T12:00:00Z`);
-  return isNaN(t) ? String(f) : t.toLocaleDateString('es-ES', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'short' });
 };
 
 // Si "Generar parte" falló (onError: continuar), llega { error } en vez del parte: aviso y código 503.
@@ -55,7 +49,7 @@ const bloqueIa = !ia ? '' : ia.disponible ? `
   : `<p class="ia-no">Resumen con IA no disponible: ${esc(ia.motivo)}. Los datos de abajo están completos.</p>`;
 const tarjetas = p.dias.map(x => `
   <div class="card ${x.alertas.length ? 'alerta' : 'ok'}">
-    <h2>${esc(dia(x.fecha))}</h2>
+    <h2>${esc(diaLegible(x.fecha))}</h2>
     <p class="temp">${esc(x.tmin)}&deg; / ${esc(x.tmax)}&deg;C</p>
     <p>Nieve: <b>${esc(x.nieve_cm)} cm</b></p>
     <p>Rachas: <b>${esc(x.racha_kmh)} km/h</b></p>

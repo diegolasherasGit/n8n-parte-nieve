@@ -16,14 +16,8 @@ const prueba = $('Webhook probar correo').isExecuted && cfg.correo.permitirPrueb
 if (!(programado || prueba) || sinDatos || !p || !cfg.correo.destino) return [];
 if (!prueba && !p.hayAlertas) return [];
 
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-// Igual que en la página web: "sábado, 28 nov" (se lee a mediodía UTC para no cambiar de día).
-const dia = f => {
-  const t = new Date(`${f}T12:00:00Z`);
-  if (isNaN(t)) return String(f);
-  const s = t.toLocaleDateString('es-ES', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'short' });
-  return s.charAt(0).toUpperCase() + s.slice(1);
-};
+// Igual que en la página web, con mayúscula: "Sábado, 28 nov" (src/comun.js)
+const dia = f => diaLegible(f, true);
 const conAlertas = p.dias.filter(x => x.alertas.length);
 const prevision = x => `${dia(x.fecha)}: ${x.tmin} / ${x.tmax} °C, nieve ${x.nieve_cm} cm, rachas ${x.racha_kmh} km/h${x.alertas.length ? ' (ALERTA)' : ''}`;
 const n = conAlertas.reduce((t, x) => t + x.alertas.length, 0);

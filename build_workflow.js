@@ -22,7 +22,9 @@
 //   Leer historico (PostgreSQL) -> Generar historico (pagina con grafico o JSON) -> Responder historico
 // "Enviar correo" y "Claude API" usan credenciales que crea docker/init.sh al arrancar (sin secretos aqui).
 const fs = require('fs');
-const leer = f => fs.readFileSync(`src/${f}`, 'utf8');
+// Cada nodo Code lleva delante las funciones comunes (src/comun.js): una sola copia de lo compartido.
+const COMUN = fs.readFileSync('src/comun.js', 'utf8');
+const leer = f => `${COMUN}\n${fs.readFileSync(`src/${f}`, 'utf8')}`;
 
 const code = (id, name, archivo, pos, extra = {}) => ({
   parameters: { jsCode: leer(archivo) }, id, name, type: 'n8n-nodes-base.code', typeVersion: 2, position: pos, ...extra });

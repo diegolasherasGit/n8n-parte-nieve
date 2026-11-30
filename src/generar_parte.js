@@ -33,16 +33,13 @@ if (d) {
 // El parte es de hoy en adelante. Open-Meteo devuelve también los días anteriores (past_days), que van
 // al histórico; y el dato guardado puede ser viejo: se marca como caducado si tiene más de 24 h.
 const MAX_EDAD_MS = 24 * 60 * 60 * 1000;
-const hoy = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' }); // AAAA-MM-DD
+const hoy = hoyMadrid();
 const caducado = Date.now() - Date.parse(actualizado) > MAX_EDAD_MS;
 const todos = d.time.map((_, i) => {
   const fecha = d.time[i];
   const nieve = d.snowfall_sum[i];
   const racha = d.wind_gusts_10m_max[i];
-  const alertas = [];
-  if (nieve >= u.nieve_cm) alertas.push(`NEVADA FUERTE (>= ${u.nieve_cm} cm)`);
-  if (racha >= u.racha_kmh) alertas.push(`VIENTO FUERTE: posible cierre de remontes (rachas >= ${u.racha_kmh} km/h)`);
-  if (d.temperature_2m_min[i] <= u.frio_c) alertas.push(`FRÍO INTENSO (<= ${u.frio_c} °C)`);
+  const alertas = alertasDelDia(u, { nieve_cm: nieve, racha_kmh: racha, tmin: d.temperature_2m_min[i] });
   return {
     fecha,
     tmin: d.temperature_2m_min[i],

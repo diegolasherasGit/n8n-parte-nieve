@@ -5,12 +5,7 @@
 const cfg = $('Configuracion historico').first().json;
 const entrada = $input.first().json;
 const u = cfg.umbrales;
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const num = (v, dec = 1) => Number(v).toLocaleString('es-ES', { maximumFractionDigits: dec });
-const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-const DIAS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
-const fechaCorta = f => `${Number(f.slice(8, 10))} ${MESES[Number(f.slice(5, 7)) - 1]}`;
-const diaSemana = f => DIAS[new Date(`${f}T12:00:00Z`).getUTCDay()];
 const NOTA = 'Días pasados: estimación del modelo de Open-Meteo, no mediciones. En montaña, la nieve y el viento del modelo pueden diferir mucho de la realidad. Días sombreados: previsión.';
 // Cómo se presenta cada tipo de día (tabla y recuadro del gráfico)
 const TIPOS = { estimado: 'estimado (modelo)', medido: 'medido (estación)', previsto: 'previsión' };
@@ -152,11 +147,11 @@ ${tarjeta('Racha máxima', `${num(resumen.racha_max_kmh)} km/h`, origen(nRacha))
 ${tarjeta('Mínima más baja', `${num(resumen.temperatura_min_c)} °C`, origen(nTemp))}
 ${tarjeta('Días con alerta', `${resumen.dias_con_alerta}`, origen(resumen.medidos) === 'estimación del modelo' ? 'estimación del modelo' : 'con datos medidos y estimados')}
 </div>` : '';
-const filas = dias.map(d => `<tr${d.tipo === 'previsto' ? ' class="fila-prevision"' : ''}><td>${esc(diaSemana(d.fecha))} ${esc(fechaCorta(d.fecha))}</td><td>${esc(TIPOS[d.tipo] || d.tipo)}</td>
+const filas = dias.map(d => `<tr${d.tipo === 'previsto' ? ' class="fila-prevision"' : ''}><td>${esc(diaCorto(d.fecha))} ${esc(fechaCorta(d.fecha))}</td><td>${esc(TIPOS[d.tipo] || d.tipo)}</td>
 <td class="n">${num(d.tmin)}</td><td class="n">${num(d.tmax)}</td><td class="n">${num(d.nieve_cm)}</td>
 <td class="n">${num(d.racha_kmh)}${d.tipo === 'medido' && !deEstacion(d, 'racha_kmh') ? ' (modelo)' : ''}</td>
 <td class="n">${d.precip_mm === null ? '—' : num(d.precip_mm)}</td><td>${esc(d.alertas.join('; ') || '—')}</td></tr>`).join('\n');
-const datosJs = JSON.stringify(dias.map(d => ({ f: `${diaSemana(d.fecha)} ${fechaCorta(d.fecha)}`, t: TIPOS[d.tipo] || d.tipo, n: d.nieve_cm, r: d.racha_kmh,
+const datosJs = JSON.stringify(dias.map(d => ({ f: `${diaCorto(d.fecha)} ${fechaCorta(d.fecha)}`, t: TIPOS[d.tipo] || d.tipo, n: d.nieve_cm, r: d.racha_kmh,
   rm: d.tipo === 'medido' && !deEstacion(d, 'racha_kmh'), pr: d.precip_mm, a: d.tmin, b: d.tmax, al: d.alertas })))
   .replace(/</g, '\\u003c');
 

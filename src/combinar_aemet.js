@@ -27,7 +27,7 @@ if (!dias.length || !Array.isArray(parte.registro)) { anotar('sin datos de AEMET
 // AEMET usa coma decimal y "Ip" para precipitación inapreciable.
 const num = v => (v === undefined || v === null || v === '') ? null : v === 'Ip' ? 0 : Number(String(v).replace(',', '.'));
 const valido = (v, min, max) => v !== null && Number.isFinite(v) && v >= min && v <= max;
-const hoy = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' });
+const hoy = hoyMadrid();
 const modelo = new Map(parte.registro.map(d => [d.fecha, d]));
 
 const filas = [];
@@ -42,10 +42,8 @@ for (const a of dias) {
   const prec = num(a.prec);
   const precip = valido(prec, 0, 500) ? prec : null;
 
-  const alertas = [];
-  if (m.nieve_cm >= u.nieve_cm) alertas.push(`NEVADA FUERTE (>= ${u.nieve_cm} cm)`);
-  if (racha >= u.racha_kmh) alertas.push(`VIENTO FUERTE: posible cierre de remontes (rachas >= ${u.racha_kmh} km/h)`);
-  if (tmin <= u.frio_c) alertas.push(`FRÍO INTENSO (<= ${u.frio_c} °C)`);
+  // Mismas reglas que el parte (src/comun.js), con los valores medidos
+  const alertas = alertasDelDia(u, { nieve_cm: m.nieve_cm, racha_kmh: racha, tmin });
 
   const fuentes = { tmin: 'estacion', tmax: 'estacion', racha_kmh: rachaMedida ? 'estacion' : 'modelo', nieve_cm: 'modelo' };
   if (precip !== null) fuentes.precip_mm = 'estacion';

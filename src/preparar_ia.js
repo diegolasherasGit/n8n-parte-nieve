@@ -24,14 +24,13 @@ if (parte.dias.length === 0) return salida({ disponible: false, motivo: 'no hay 
 // Las alertas se calculan con los valores exactos y van tal cual; las cifras exactas están en las tarjetas.
 const entero = v => Math.round(v) || 0; // "|| 0" evita el -0
 const de5 = v => Math.round(v / 5) * 5;
-const DIAS_SEMANA = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];
 const datos = {
   estacion: parte.estacion,
   umbrales: cfg.umbrales,
   hay_alertas: parte.hayAlertas,
   dias: parte.dias.map(d => ({
     fecha: d.fecha,
-    dia_semana: DIAS_SEMANA[new Date(`${d.fecha}T12:00:00Z`).getUTCDay()],
+    dia_semana: DIAS_SEMANA[fechaDia(d.fecha).getUTCDay()],
     temperatura_min_c: entero(d.tmin),
     temperatura_max_c: entero(d.tmax),
     nieve_cm: entero(d.nieve_cm),

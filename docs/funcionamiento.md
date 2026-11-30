@@ -84,7 +84,7 @@ Antes de usar la respuesta de la API se valida: series completas, misma longitud
 Se guardan en el *static data* del flujo, que n8n solo conserva en las ejecuciones del flujo **publicado** (webhooks de producción y ejecución diaria), no en las de prueba manual (*Execute workflow*).
 
 ## Decisiones técnicas
-- **El código de los nodos vive en `src/`, no solo dentro de n8n.** Así se versiona como código normal, los cambios se ven en los diffs y la lógica se prueba con `node --test` sin levantar n8n. `build_workflow.js` genera el flujo a partir de `src/`, y el CI falla si el JSON exportado no coincide con el código.
+- **El código de los nodos vive en `src/`, no solo dentro de n8n.** Así se versiona como código normal, los cambios se ven en los diffs y la lógica se prueba con `node --test` sin levantar n8n. `build_workflow.js` genera el flujo a partir de `src/`, y el CI falla si el JSON exportado no coincide con el código. Lo que comparten varios nodos (reglas de alerta, fechas, escapar HTML) está una sola vez, en `src/comun.js`, que se añade delante de cada nodo; un test impide que se vuelva a copiar.
 - **Una sola cadena para todos los disparadores.** La ejecución diaria y los webhooks comparten la llamada a la API y la lógica de alertas; solo cambia la salida (*Responder* o *Preparar correo*). No hay dos copias de la lógica que puedan desincronizarse.
 - **Ante un fallo, responder con lo que se sabe.** Reintentos con tiempo límite (si la API se cuelga, se responde en unos 35 s y no en 15 min), validación de los datos de la API, datos de respaldo que avisan cuando tienen más de 24 h y un 503 explícito cuando no hay nada. La respuesta siempre indica de dónde salen los datos.
 - **Configuración por variables de entorno, con valores por defecto.** El mismo flujo sirve para otra estación u otros umbrales sin tocarlo, y no hay que configurar nada para probarlo.
@@ -94,6 +94,7 @@ Se guardan en el *static data* del flujo, que n8n solo conserva en las ejecucion
 
 ## Estructura
 ```
+src/comun.js            funciones comunes (reglas de alerta, fechas, escapar HTML): build_workflow.js las pone delante de cada nodo Code
 src/configuracion.js    lee la configuración de variables de entorno (nodo Code)
 src/generar_parte.js    lógica de alertas (nodo Code)
 src/generar_respuesta.js  respuesta JSON y página web del parte (nodo Code)
