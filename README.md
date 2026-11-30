@@ -2,25 +2,26 @@
 
 ![CI](https://github.com/diegolasherasGit/n8n-parte-nieve/actions/workflows/test.yml/badge.svg)
 
-![Parte de nieve con datos reales de Open-Meteo](captura.png)
+![Parte de nieve con datos reales de Open-Meteo](docs/img/parte.png)
 
-Flujo de **n8n** que cada mañana consulta la previsión de **Open-Meteo**, calcula alertas para una estación de esquí (nevada fuerte, viento que puede cerrar remontes, frío intenso) y publica el parte como **página web**, **JSON** y **aviso por correo**, con un **resumen redactado por IA** opcional. Guarda el **histórico en PostgreSQL**, con mediciones reales de la estación de **AEMET** de Formigal si hay clave, y lo muestra en una página con gráficos.
+Flujo de **n8n** que cada mañana consulta la previsión de **Open-Meteo**, calcula las alertas de una estación de esquí (nevada fuerte, viento que puede cerrar remontes, frío intenso) y publica el parte como **página web**, **JSON** y **aviso por correo**.
+
+Y además: un resumen redactado con **IA** (opcional), un **histórico en PostgreSQL** con gráfico y mediciones reales de **AEMET**, y un flujo de **vigilancia** que avisa si algo falla.
 
 ## Qué demuestra este proyecto
-- **Funciona con un solo comando.** `docker compose up -d` deja n8n con el flujo publicado, la cuenta del editor creada y un servidor de correo de pruebas. Sin cuentas, claves ni pasos manuales. → [Ejecutarlo](#ejecutarlo)
-- **IA integrada con cuidado.** Claude (API de Anthropic) o un modelo local y gratuito (Ollama) redacta el resumen con **salida estructurada**. El código lo **valida** antes de publicarlo: formato, coherencia con las alertas y que no invente cifras. La IA no decide las alertas, y la página **nunca la espera**. → [Resumen con IA](docs/ia.md)
-- **Histórico en PostgreSQL con gráfico propio.** Cada consulta guarda los 30 días anteriores y la previsión con una sola consulta parametrizada (insertar o actualizar). El gráfico está hecho en SVG, sin librerías, y es interactivo y accesible: teclado, tabla de datos y modo oscuro. Los datos se validaron contra otras fuentes. Con clave de AEMET, los días pasados usan las **mediciones de la estación de Formigal**, y cada cifra indica si es medida o estimada; así apareció una alerta de viento real (81 km/h) que el modelo no daba. → [Cómo funciona](docs/funcionamiento.md#histórico-en-postgresql)
-- **Aguanta los fallos y avisa de ellos.** Si Open-Meteo cae, se usan los datos de respaldo, avisando de su antigüedad. Si la IA o AEMET fallan, el parte sale igual. Todas las llamadas externas tienen tiempo límite. Un segundo flujo de **vigilancia** avisa por correo si una ejecución falla, y cada mañana si alguna parte lleva fallando (con `/webhook/parte-nieve-estado` para consultarlo). → [Cómo funciona](docs/funcionamiento.md#vigilancia)
-- **La lógica es código con tests.** El código de los nodos vive en `src/`, tiene tests automáticos y genera el flujo de n8n; el CI comprueba que no se desincronizan. → [Pruebas](docs/pruebas.md)
-- **Pruebas de extremo a extremo en cada push.** GitHub Actions levanta el proyecto desde cero y comprueba la web, el JSON, el correo y la cuenta del editor. → [Pruebas](docs/pruebas.md)
-- **Secretos bien guardados.** Las contraseñas y la clave de la IA solo están en el `.env` (fuera de git) y en las credenciales cifradas de n8n; los nodos de código no las ven. → [Seguridad](docs/seguridad.md)
+- **Funciona con un solo comando**, sin cuentas ni pasos manuales. → [Ejecutarlo](#ejecutarlo)
+- **IA con salida estructurada y validada en código:** la IA solo explica las alertas, no las decide, y la página nunca la espera. → [Resumen con IA](docs/ia.md)
+- **Datos validados:** cada cifra indica si es medida (AEMET) o estimada por el modelo. → [Histórico](docs/funcionamiento.md#histórico-en-postgresql)
+- **Aguanta los fallos y avisa de ellos:** datos de respaldo, tiempos límite y vigilancia por correo. → [Vigilancia](docs/funcionamiento.md#vigilancia)
+- **Lógica como código:** `src/` genera los flujos de n8n, con 100+ tests y una prueba de extremo a extremo en cada push. → [Pruebas](docs/pruebas.md)
+- **Secretos fuera del repositorio y del alcance de los nodos de código.** → [Seguridad](docs/seguridad.md)
 
 ## Ejecutarlo
-Solo hace falta Docker:
+Hace falta Docker y tener libres los puertos 5678 y 8025.
 ```bash
 docker compose up -d
 ```
-En unos segundos está todo listo:
+La primera vez descarga unos 1,6 GB (sobre todo la imagen de n8n), así que tarda unos minutos; las siguientes, segundos.
 
 | Qué | Dónde |
 |---|---|
@@ -32,29 +33,24 @@ En unos segundos está todo listo:
 | Ver los correos enviados (Mailpit) | http://localhost:8025 |
 | Editor de n8n, para ver el flujo | http://localhost:5678 · usuario `demo@example.com` · contraseña `ParteNieve-demo1` |
 
-Con el resumen con IA gratis y en local (descarga unos GB la primera vez):
-```bash
-IA_PROVEEDOR=ollama COMPOSE_PROFILES=ia-local docker compose up -d
-```
-Para pararlo: `docker compose down` (con `-v` borra también los datos de n8n).
+Para pararlo: `docker compose down` (con `-v` borra también los datos).
+
+Todo es opcional y se activa en un `.env` (ver [Configuración](docs/configuracion.md)): la IA con Claude (`ANTHROPIC_API_KEY`) o gratis y en local con Ollama (`IA_PROVEEDOR=ollama` y `COMPOSE_PROFILES=ia-local`), las mediciones de AEMET (`AEMET_API_KEY`) y el envío de correos de verdad.
 
 ## Cómo funciona
-```
-Cada dia 07:30 · Webhook JSON · Webhook web · Webhook probar correo
- └─► Configuracion ─► Open-Meteo API ─► Generar parte ─► Preparar IA ─► Generar respuesta
-       ├─► Responder                                   (1.º la página contesta ya)
-       ├─► Preparar histórico ─► Guardar histórico     (2.º PostgreSQL)
-       └─► ¿Llamar a la IA? ─► Claude API / Ollama local ─► Validar IA ─► Preparar correo ─► Enviar correo
-                                                                         (3.º la IA, y el correo con el resumen)
-Webhook histórico · Webhook histórico web ─► Leer histórico (PostgreSQL) ─► Generar histórico ─► Responder
-```
-Los disparadores del parte comparten la misma cadena. Las alertas las calcula el código con umbrales configurables; la IA solo las explica, y lo hace después de responder. El correo se envía a las 07:30 cuando hay alertas.
+![El flujo en el editor de n8n, organizado por carriles](docs/img/flujo_n8n.png)
 
-![Histórico con gráfico de nieve, rachas y temperaturas](captura_historico.png)
+1. **El parte.** Cada día a las 07:30, o por webhook, consulta Open-Meteo, calcula las alertas y **responde al momento**.
+2. **Histórico y AEMET.** Después de responder, guarda los días en PostgreSQL y, si hay clave, las mediciones de la estación de AEMET de Formigal.
+3. **IA y correo.** También después de responder, la IA redacta el resumen, se valida y, si hay alertas, sale el correo.
+4. **Consulta del histórico:** página con gráfico y JSON.
+5. **Estado:** cómo está cada parte, para la vigilancia (un segundo flujo que avisa por correo si algo falla).
+
+![Histórico con gráfico de nieve, rachas y temperaturas](docs/img/historico.png)
 *Histórico con mediciones de la estación de AEMET de Formigal (Fuente: AEMET). Sin clave de AEMET, los días pasados son una estimación del modelo de Open-Meteo.*
 
 ## Documentación
-- [Cómo funciona](docs/funcionamiento.md): paso a paso, histórico en PostgreSQL, datos de respaldo, decisiones técnicas y estructura del código.
+- [Cómo funciona](docs/funcionamiento.md): paso a paso, histórico, AEMET, vigilancia, decisiones técnicas y estructura del código.
 - [Resumen con IA](docs/ia.md): proveedores (Claude u Ollama), validación, coste y cómo se prueba.
 - [Aviso por correo](docs/correo.md): cuándo se envía y cómo enviar correos de verdad (Gmail).
 - [Configuración](docs/configuracion.md): todas las variables del `.env`.

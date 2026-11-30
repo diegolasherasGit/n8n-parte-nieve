@@ -3,7 +3,7 @@ Cuando la ejecución de las 07:30 encuentra alertas, se envía un correo con las
 
 Para verlo sin esperar, abre http://localhost:5678/webhook/parte-nieve-probar-correo y después http://localhost:8025.
 
-![Aviso por correo con una alerta de viento](../captura_correo.png)
+![Aviso por correo con una alerta de viento](img/correo.png)
 *Ejemplo: correo enviado con el webhook de prueba, con la previsión real de Open-Meteo y el umbral de viento bajado a 40 km/h para forzar una alerta. Recibido en el servidor de correo de pruebas (Mailpit).*
 
 ## Enviar correos de verdad

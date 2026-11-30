@@ -5,7 +5,7 @@ node --test
 ```
 Se ejecutan también en **GitHub Actions** en cada push (`.github/workflows/test.yml`), que además comprueba que el workflow exportado está sincronizado con el código de `src/`.
 
-Además hay una **prueba de extremo a extremo** (`tests/e2e.sh`): con el proyecto levantado, comprueba la web, el JSON, que visitarlos no envía correos, que el webhook de prueba envía uno y llega a Mailpit, el histórico en PostgreSQL (JSON con 30 días o más y página con gráfico) y la cuenta del editor. En GitHub Actions se ejecuta tras un `docker compose up -d` desde cero, sin `.env`; en local:
+Además hay una **prueba de extremo a extremo** (`tests/e2e.sh`): con el proyecto levantado, comprueba la web, el JSON, que visitarlos no envía correos, que el webhook de prueba envía uno y llega a Mailpit, el histórico en PostgreSQL (JSON con 30 días o más y página con gráfico), el estado de cada parte y la cuenta del editor. En GitHub Actions se ejecuta tras un `docker compose up -d` desde cero, sin `.env`; en local:
 ```bash
 docker compose up -d && bash tests/e2e.sh
 ```
