@@ -12,11 +12,16 @@ falla() { echo "  FALLA $1"; fallos=$((fallos + 1)); }
 correos() { curl -s --max-time 10 "$MAILPIT/api/v1/messages" | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>console.log(JSON.parse(d).total))"; }
 
 # Cada curl tiene --max-time: si algo se cuelga, la prueba falla en vez de quedarse esperando.
+# Se espera a que el webhook del parte responda DE VERDAD (su JSON, con "estacion"), no a cualquier 200:
+# mientras arranca, n8n puede devolver su propia página (HTML, 200) antes de registrar los webhooks.
 echo "Esperando a n8n ($N8N)..."
-for i in $(seq 1 30); do
-  [ "$(curl -s -o /dev/null -w '%{http_code}' --max-time 60 "$N8N/webhook/parte-nieve")" = 200 ] && break
-  sleep 2
+listo=no
+for i in $(seq 1 60); do
+  r=$(curl -s -w '\n%{content_type}' --max-time 60 "$N8N/webhook/parte-nieve" || true)
+  if [[ "$(tail -n1 <<<"$r")" == application/json* && "$r" == *'"estacion"'* ]]; then listo=si; break; fi
+  sleep 3
 done
+[ "$listo" = si ] || echo "  (el webhook del parte no respondió con su JSON en 3 minutos)"
 
 echo "Parte de nieve"
 web=$(curl -s -w '\n%{http_code} %{content_type}' --max-time 60 "$N8N/webhook/parte-nieve-web")
