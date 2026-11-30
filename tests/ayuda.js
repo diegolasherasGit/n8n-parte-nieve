@@ -15,7 +15,8 @@ function ejecutarNodo(nombre, json, memoria = {}, { env = {}, cfg, programado = 
   const code = codigoNodo(nombre);
   const $input = { first: () => ({ json }) };
   const $getWorkflowStaticData = () => memoria;
-  const config = cfg || (nombre === 'configuracion.js' ? null : ejecutarNodo('configuracion.js', {}, {}, { env }));
+  // La configuracion completa solo hace falta a los nodos que la leen (no a ella misma ni a la de los avisos)
+  const config = cfg || (['configuracion.js', 'config_avisos.js'].includes(nombre) ? null : ejecutarNodo('configuracion.js', {}, {}, { env }));
   const $ = nodo => {
     if (nodo === 'Configuracion') return { first: () => ({ json: config }) };
     if (nodo === 'Cada dia 07:30') return { isExecuted: programado };

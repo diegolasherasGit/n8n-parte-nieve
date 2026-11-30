@@ -1,5 +1,5 @@
 # Pruebas
-El código de todos los nodos tiene tests automáticos, sin dependencias, en `tests/`: un archivo por tema (`parte`, `respuesta`, `correo`, `ia`, `historico`, `aemet`, `flujo` y `comun`), con las utilidades compartidas en `tests/ayuda.js`. Cubren: alertas y sus valores límite, configuración, datos de respaldo (caducidad, días pasados, coordenadas), resumen con IA (petición, validación y cada caso de fallo), página web, correo y la estructura del flujo exportado.
+El código de todos los nodos tiene tests automáticos, sin dependencias, en `tests/`: un archivo por tema (`parte`, `respuesta`, `correo`, `ia`, `historico`, `aemet`, `vigilancia`, `flujo` y `comun`), con las utilidades compartidas en `tests/ayuda.js`. Cubren: alertas y sus valores límite, configuración, datos de respaldo (caducidad, días pasados, coordenadas), resumen con IA (petición, validación y cada caso de fallo), página web, correo y la estructura del flujo exportado.
 ```bash
 node --test
 ```

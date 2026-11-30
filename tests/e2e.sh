@@ -54,6 +54,11 @@ done
 histweb=$(curl -s -w '\n%{http_code} %{content_type}' --max-time 30 "$N8N/webhook/parte-nieve-historico-web")
 [[ "$histweb" == *"200 text/html"* && "$histweb" == *'<svg id="grafico"'* ]] && ok "página del histórico con gráfico" || falla "página del histórico: $(tail -n1 <<<"$histweb")"
 
+echo "Vigilancia"
+est=$(curl -s -w '\n%{http_code}' --max-time 30 "$N8N/webhook/parte-nieve-estado")
+resumen=$(head -n -1 <<<"$est" | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{const e=JSON.parse(d);console.log(e.componentes.map(c=>c.id+'='+c.estado).join(', '))}catch(x){console.log('')}})")
+[[ "$(tail -n1 <<<"$est")" == 200 && "$resumen" == *"openMeteo=ok"* ]] && ok "estado de cada parte: $resumen" || falla "estado: $(tail -n1 <<<"$est") $resumen"
+
 echo "Editor de n8n"
 login() { curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H 'Content-Type: application/json' -d "{\"emailOrLdapLoginId\":\"demo@example.com\",\"password\":\"$1\"}" "$N8N/rest/login"; }
 [ "$(login ParteNieve-demo1)" = 200 ] && ok "entra con la cuenta de demo" || falla "no entra con la cuenta de demo"

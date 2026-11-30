@@ -10,7 +10,7 @@ Flujo de **n8n** que cada mañana consulta la previsión de **Open-Meteo**, calc
 - **Funciona con un solo comando.** `docker compose up -d` deja n8n con el flujo publicado, la cuenta del editor creada y un servidor de correo de pruebas. Sin cuentas, claves ni pasos manuales. → [Ejecutarlo](#ejecutarlo)
 - **IA integrada con cuidado.** Claude (API de Anthropic) o un modelo local y gratuito (Ollama) redacta el resumen con **salida estructurada**. El código lo **valida** antes de publicarlo: formato, coherencia con las alertas y que no invente cifras. La IA no decide las alertas, y la página **nunca la espera**. → [Resumen con IA](docs/ia.md)
 - **Histórico en PostgreSQL con gráfico propio.** Cada consulta guarda los 30 días anteriores y la previsión con una sola consulta parametrizada (insertar o actualizar). El gráfico está hecho en SVG, sin librerías, y es interactivo y accesible: teclado, tabla de datos y modo oscuro. Los datos se validaron contra otras fuentes. Con clave de AEMET, los días pasados usan las **mediciones de la estación de Formigal**, y cada cifra indica si es medida o estimada; así apareció una alerta de viento real (81 km/h) que el modelo no daba. → [Cómo funciona](docs/funcionamiento.md#histórico-en-postgresql)
-- **Aguanta los fallos.** Si Open-Meteo cae, se usan los datos de respaldo, avisando de su antigüedad. Si la IA falla o tarda, el parte sale igual. Todas las llamadas externas tienen tiempo límite. → [Cómo funciona](docs/funcionamiento.md)
+- **Aguanta los fallos y avisa de ellos.** Si Open-Meteo cae, se usan los datos de respaldo, avisando de su antigüedad. Si la IA o AEMET fallan, el parte sale igual. Todas las llamadas externas tienen tiempo límite. Un segundo flujo de **vigilancia** avisa por correo si una ejecución falla, y cada mañana si alguna parte lleva fallando (con `/webhook/parte-nieve-estado` para consultarlo). → [Cómo funciona](docs/funcionamiento.md#vigilancia)
 - **La lógica es código con tests.** El código de los nodos vive en `src/`, tiene tests automáticos y genera el flujo de n8n; el CI comprueba que no se desincronizan. → [Pruebas](docs/pruebas.md)
 - **Pruebas de extremo a extremo en cada push.** GitHub Actions levanta el proyecto desde cero y comprueba la web, el JSON, el correo y la cuenta del editor. → [Pruebas](docs/pruebas.md)
 - **Secretos bien guardados.** Las contraseñas y la clave de la IA solo están en el `.env` (fuera de git) y en las credenciales cifradas de n8n; los nodos de código no las ven. → [Seguridad](docs/seguridad.md)
@@ -28,6 +28,7 @@ En unos segundos está todo listo:
 | Parte de nieve (JSON) | http://localhost:5678/webhook/parte-nieve |
 | Histórico con gráfico (y en JSON) | http://localhost:5678/webhook/parte-nieve-historico-web · [JSON](http://localhost:5678/webhook/parte-nieve-historico) |
 | Enviar un correo de prueba | http://localhost:5678/webhook/parte-nieve-probar-correo |
+| Estado de cada parte (JSON) | http://localhost:5678/webhook/parte-nieve-estado |
 | Ver los correos enviados (Mailpit) | http://localhost:8025 |
 | Editor de n8n, para ver el flujo | http://localhost:5678 · usuario `demo@example.com` · contraseña `ParteNieve-demo1` |
 

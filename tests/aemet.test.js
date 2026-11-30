@@ -54,7 +54,8 @@ test('AEMET: si fallo, no cuenta como exito (se reintenta pronto)', () => {
   const memoria = { aemet: { ultimoIntento: new Date().toISOString() } };
   assert.strictEqual(combinar([{ error: { message: 'timeout of 60000ms exceeded' } }], memoria), null);
   assert.strictEqual(memoria.aemet.ultimoExito, undefined);
-  assert.strictEqual(memoria.aemet.ultimoResultado, 'sin datos de AEMET');
+  assert.strictEqual(memoria.aemet.ultimoResultado, 'AEMET no respondió o no devolvió datos');
+  assert.strictEqual(memoria.estado.aemet.motivo, 'AEMET no respondió o no devolvió datos');
 });
 
 test('AEMET: cuando se pide (clave, 6 h tras un exito, 30 min tras un intento)', () => {
@@ -106,4 +107,13 @@ test('AEMET: nodos, credencial y el modelo no pisa los dias medidos', () => {
   const esquema = fs.readFileSync(path.join(__dirname, '..', 'docker', 'postgres', 'esquema.sql'), 'utf8');
   assert.match(esquema, /ADD COLUMN IF NOT EXISTS precip_mm/);
   assert.match(esquema, /ADD COLUMN IF NOT EXISTS fuentes jsonb/);
+});
+
+test('AEMET: el motivo del fallo queda apuntado para el estado (clave caducada, limite)', () => {
+  const motivo = error => { const m = {}; combinar([{ error }], m); return m.estado.aemet.motivo; };
+  assert.match(motivo({ message: 'Authorization failed', cause: { message: '401 - "{}"' } }), /rechaza la clave \(HTTP 401\): puede haber caducado/);
+  assert.match(motivo({ message: "Try spacing your requests out", cause: { message: 'Request failed with status code 429' } }), /limita las peticiones \(HTTP 429\)/);
+  const m = {};
+  combinar([{ data: JSON.stringify(AEMET_REAL) }], m);
+  assert.deepStrictEqual([m.estado.aemet.detalle, !!m.estado.aemet.ultimoOk], ['3 días medidos', true]);
 });

@@ -3,13 +3,13 @@
 #   1. Crea/actualiza las credenciales: SMTP (variables SMTP_*, por defecto Mailpit), Anthropic
 #      (ANTHROPIC_API_KEY; sin clave se crea igualmente y el flujo no llama a la API), PostgreSQL y
 #      AEMET (AEMET_API_KEY, igual: sin clave no se usa).
-#   2. Importa el flujo (siempre con el mismo id, asi que se actualiza en vez de duplicarse).
-#   3. Lo publica, para que funcionen los webhooks y la ejecucion diaria.
+#   2. Importa los flujos (siempre con el mismo id, asi que se actualizan en vez de duplicarse):
+#      primero la vigilancia, porque el parte la nombra como su flujo de errores.
+#   3. Los publica, para que funcionen los webhooks y las ejecuciones programadas.
 # Se ejecuta en cada "docker compose up": si cambias el flujo o el .env, basta con volver a lanzarlo.
 set -e
 
-FLUJO=/proyecto/workflow_parte_nieve.json
-ID_FLUJO=$(node -e "console.log(require('$FLUJO').id)")
+FLUJOS="/proyecto/workflow_vigilancia.json /proyecto/workflow_parte_nieve.json"
 
 # La credencial se genera con node para escapar bien la contrasena en el JSON.
 node -e "
@@ -49,10 +49,11 @@ echo "==> Credenciales: SMTP (${SMTP_HOST}:${SMTP_PORT}), Anthropic ($([ -n "${A
 reintentar n8n import:credentials --input=/tmp/credencial.json
 rm -f /tmp/credencial.json
 
-echo "==> Importando el flujo ${ID_FLUJO}"
-reintentar n8n import:workflow --input="$FLUJO"
-
-echo "==> Publicando el flujo"
-reintentar n8n publish:workflow --id="$ID_FLUJO"
+for FLUJO in $FLUJOS; do
+  ID_FLUJO=$(node -e "console.log(require('$FLUJO').id)")
+  echo "==> Importando y publicando ${ID_FLUJO} ($(basename "$FLUJO"))"
+  reintentar n8n import:workflow --input="$FLUJO"
+  reintentar n8n publish:workflow --id="$ID_FLUJO"
+done
 
 echo "==> Listo"

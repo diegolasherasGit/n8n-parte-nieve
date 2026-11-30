@@ -31,4 +31,14 @@ const diaLegible = (f, mayuscula = false) => {
 };
 const diaCorto = f => DIAS_CORTOS[fechaDia(f).getUTCDay()];                         // "sáb"
 const fechaCorta = f => `${Number(f.slice(8, 10))} ${MESES_CORTOS[Number(f.slice(5, 7)) - 1]}`; // "28 nov"
+// Estado de cada parte del sistema (para /webhook/parte-nieve-estado y la vigilancia diaria):
+// se apunta en la memoria del flujo si la última vez fue bien o mal, y por qué.
+function anotarEstado(memoria, componente, ok, detalle = '') {
+  const estado = memoria.estado || (memoria.estado = {});
+  const anterior = estado[componente] || {};
+  const ahora = new Date().toISOString();
+  estado[componente] = ok
+    ? { ...anterior, ultimoOk: ahora, detalle }
+    : { ...anterior, ultimoFallo: ahora, motivo: detalle };
+}
 // ---- Fin de las funciones comunes ----

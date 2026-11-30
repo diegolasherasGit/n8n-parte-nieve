@@ -27,7 +27,7 @@ Todos los disparadores comparten la misma cadena. La página **no espera a la IA
 
 ## Qué arranca `docker compose up -d`
 - **mailpit**: servidor de correo de pruebas. Recibe los correos del flujo y los muestra en http://localhost:8025, sin entregarlos a nadie.
-- **n8n-init**: se ejecuta antes de n8n en cada arranque (`docker/init.sh`). Crea las credenciales (SMTP, Anthropic y PostgreSQL), importa `workflow_parte_nieve.json` y lo publica. El flujo tiene un id fijo, así que en cada arranque se actualiza en lugar de duplicarse.
+- **n8n-init**: se ejecuta antes de n8n en cada arranque (`docker/init.sh`). Crea las credenciales (SMTP, Anthropic, PostgreSQL y AEMET), importa `workflow_vigilancia.json` y `workflow_parte_nieve.json` y los publica. Los flujos tienen un id fijo, así que en cada arranque se actualizan en lugar de duplicarse.
 - **postgres**: base de datos del histórico (tabla `dia_meteo`).
 - **postgres-esquema**: aplica `docker/postgres/esquema.sql` en cada arranque. Es idempotente: crea la tabla si no existe y aplica las migraciones, así que sirve igual para una instalación nueva que para actualizar una existente. No abre ningún puerto fuera de Docker; para consultarla: `docker compose exec postgres psql -U parte_nieve parte_nieve`.
 - **n8n**: arranca con la cuenta del editor ya creada (`N8N_INSTANCE_OWNER_*`) y el flujo publicado.
@@ -77,6 +77,15 @@ Se consulta en dos direcciones:
 
 La lectura (`Leer histórico`) devuelve todos los días en **una sola fila** (`json_agg`), para no depender de cuántas filas haya, con las fechas como texto para evitar conversiones de zona horaria. Si la base de datos no responde, la página muestra un aviso y responde 503.
 
+## Vigilancia
+Hay un segundo flujo, **Vigilancia del parte de nieve** (`workflow_vigilancia.json`), para que ningún fallo pase desapercibido:
+- **Cuando una ejecución del parte falla de verdad**, por ejemplo porque no se puede enviar el correo de las 07:30 o porque una variable de configuración está mal, n8n lanza la vigilancia (`settings.errorWorkflow`). Esta manda un correo "[Fallo]" con el nodo que falló, el error y el enlace a la ejecución.
+- **Cada día a las 08:00**, después del parte de las 07:30, consulta `/webhook/parte-nieve-estado`. Si alguna parte está fallando, manda un correo "[Aviso]" con los problemas. Si todo va bien, no manda nada.
+
+El estado lo apunta cada nodo en la memoria del flujo (`anotarEstado`, en `src/comun.js`): si la última vez fue bien o mal, y por qué. Se vigilan Open-Meteo, la base de datos, la IA y AEMET; por ejemplo, el 401 de AEMET se explica como "puede haber caducado la clave" y el 429 como "limita las peticiones". Las partes sin clave salen como "desactivado".
+
+La vigilancia **no usa la configuración del parte** (`configuracion.js`), sino solo lo necesario para avisar (`config_avisos.js`). Así, si la configuración del parte está mal, puede avisar de ello en lugar de fallar por lo mismo; se descubrió probándolo con un umbral no numérico. Lo que no puede hacer es avisar por correo si el que falla es el propio servidor de correo: eso queda en *Executions*.
+
 ## Control de calidad de datos
 Antes de usar la respuesta de la API se valida: series completas, misma longitud y valores plausibles (p. ej. temperatura entre -50 y 45 °C). Si algo no cuadra, el flujo no lo usa y recurre a los datos de respaldo, indicándolo en la página.
 
@@ -104,13 +113,18 @@ src/validar_ia.js       validación de la respuesta de la IA (nodo Code)
 src/preparar_historico.js  días que se guardan en PostgreSQL (nodo Code)
 src/preparar_aemet.js      decide si pedir las mediciones de AEMET y prepara la petición (nodo Code)
 src/combinar_aemet.js      une las mediciones de AEMET con el modelo (nodo Code)
+src/generar_estado.js      estado de cada parte, para /webhook/parte-nieve-estado (nodo Code)
+src/config_avisos.js       a quién avisar, sin depender de la configuración del parte (vigilancia)
+src/aviso_fallo.js         correo cuando una ejecución del parte falla (vigilancia)
+src/aviso_estado.js        correo diario si alguna parte está fallando (vigilancia)
 src/generar_historico.js   página con gráfico (SVG) y JSON del histórico (nodo Code)
 docker/postgres/esquema.sql  tabla dia_meteo y migraciones (se aplica en cada arranque)
 tests/*.test.js         tests (node:test), un archivo por tema
 tests/ayuda.js          simulador de nodos Code y datos de ejemplo para los tests
 tests/e2e.sh            prueba de extremo a extremo con docker compose
-build_workflow.js       genera workflow_parte_nieve.json desde src/
-workflow_parte_nieve.json   flujo para importar en n8n
+build_workflow.js       genera los dos flujos (parte y vigilancia) desde src/
+workflow_parte_nieve.json   flujo del parte (lo importa n8n-init)
+workflow_vigilancia.json    flujo de vigilancia (lo importa n8n-init)
 docker-compose.yml      n8n + Mailpit + n8n-init, todo con un comando (+ Ollama, opcional)
 docker/init.sh          credenciales (SMTP y Anthropic), importa y publica el flujo al arrancar
 .env.example            plantilla del .env (todo opcional)

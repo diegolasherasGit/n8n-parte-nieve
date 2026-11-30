@@ -98,6 +98,7 @@ services:
     volumes:
       - n8n_data:/home/node/.n8n
       - ./workflow_parte_nieve.json:/proyecto/workflow_parte_nieve.json:ro
+      - ./workflow_vigilancia.json:/proyecto/workflow_vigilancia.json:ro
       - ./docker/init.sh:/proyecto/docker/init.sh:ro
 
   n8n:

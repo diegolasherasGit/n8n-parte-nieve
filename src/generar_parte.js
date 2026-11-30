@@ -23,11 +23,14 @@ let origen = 'en directo';
 let actualizado = new Date().toISOString();
 if (d) {
   memoria.ultimo = { daily: d, actualizado, lugar };
+  anotarEstado(memoria, 'openMeteo', true, 'datos en directo');
 } else if (guardado) {
   d = guardado.daily;
   actualizado = guardado.actualizado;
   origen = entrada.daily ? 'último dato conocido (la API devolvió datos no válidos)' : 'último dato conocido (la API no respondió)';
+  anotarEstado(memoria, 'openMeteo', false, entrada.daily ? 'datos no válidos; se usan los de respaldo' : 'no responde; se usan los datos de respaldo');
 } else {
+  anotarEstado(memoria, 'openMeteo', false, 'no responde y no hay datos de respaldo');
   throw new Error('Open-Meteo no responde y todavía no hay datos guardados');
 }
 // El parte es de hoy en adelante. Open-Meteo devuelve también los días anteriores (past_days), que van

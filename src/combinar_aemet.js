@@ -22,7 +22,18 @@ const anotar = (resultado, exito) => {
   memoria.aemet = { ...(memoria.aemet || {}), ultimoResultado: resultado, ...(exito ? { ultimoExito: new Date().toISOString() } : {}) };
 };
 // Si AEMET falló (no hay días en la respuesta), no cuenta como éxito: "Preparar AEMET" reintentará en 30 min.
-if (!dias.length || !Array.isArray(parte.registro)) { anotar('sin datos de AEMET', false); return []; }
+if (!dias.length || !Array.isArray(parte.registro)) {
+  // El motivo, para el estado: 401 suele ser la clave caducada (dura unos 3 meses) y 429, demasiadas peticiones.
+  const error = $input.all().map(i => i.json.error).find(Boolean);
+  const texto = error ? [error.cause && error.cause.message, error.message].filter(Boolean).join(' ') : '';
+  const http = (texto.match(/\b(4\d\d|5\d\d)\b/) || [])[1];
+  const motivo = http === '401' ? 'AEMET rechaza la clave (HTTP 401): puede haber caducado; pide una nueva en opendata.aemet.es'
+    : http === '429' ? 'AEMET limita las peticiones (HTTP 429); se reintentará'
+    : http ? `AEMET respondió con error (HTTP ${http})` : 'AEMET no respondió o no devolvió datos';
+  anotar(motivo, false);
+  anotarEstado(memoria, 'aemet', false, motivo);
+  return [];
+}
 
 // AEMET usa coma decimal y "Ip" para precipitación inapreciable.
 const num = v => (v === undefined || v === null || v === '') ? null : v === 'Ip' ? 0 : Number(String(v).replace(',', '.'));
@@ -50,5 +61,6 @@ for (const a of dias) {
   filas.push({ fecha: a.fecha, tipo: 'medido', tmin, tmax, nieve_cm: m.nieve_cm, racha_kmh: racha, precip_mm: precip, alertas, fuentes });
 }
 anotar(`${filas.length} días medidos`, true);
+anotarEstado(memoria, 'aemet', true, `${filas.length} días medidos`);
 if (!filas.length) return [];
 return [{ json: { estacion: parte.estacion, filas } }];

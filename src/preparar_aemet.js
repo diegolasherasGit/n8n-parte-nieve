@@ -8,6 +8,11 @@
 const cfg = $('Configuracion').first().json;
 const parte = $('Generar parte').first().json;
 const memoria = $getWorkflowStaticData('global');
+// Le llega el resultado de "Guardar historico": se aprovecha para apuntar si la base de datos funciona.
+const guardado = $input.first().json;
+if (Array.isArray(parte.registro)) {
+  anotarEstado(memoria, 'baseDatos', !guardado.error, guardado.error ? `no se pudo guardar el histórico: ${guardado.error.message || guardado.error}` : 'histórico guardado');
+}
 if (!cfg.aemet.activa || !Array.isArray(parte.registro)) return [];
 
 const TRAS_EXITO_MS = 6 * 60 * 60 * 1000, TRAS_INTENTO_MS = 30 * 60 * 1000;

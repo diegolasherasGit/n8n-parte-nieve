@@ -20,6 +20,9 @@
 // respuesta y ese nodo no hace nada.
 // Historico (consulta): Webhook historico / Webhook historico web -> Configuracion historico ->
 //   Leer historico (PostgreSQL) -> Generar historico (pagina con grafico o JSON) -> Responder historico
+// Estado: Webhook estado -> Configuracion estado -> Generar estado -> Responder estado
+//   (lo que cada nodo apunta con anotarEstado; lo consulta la vigilancia diaria)
+// Si una ejecucion falla de verdad, n8n lanza el flujo de vigilancia (settings.errorWorkflow).
 // "Enviar correo" y "Claude API" usan credenciales que crea docker/init.sh al arrancar (sin secretos aqui).
 const fs = require('fs');
 // Cada nodo Code lleva delante las funciones comunes (src/comun.js): una sola copia de lo compartido.
@@ -111,6 +114,12 @@ const wf = {
         options: { queryReplacement: '={{ $json.estacion }},{{ JSON.stringify($json.filas) }}' } },
       id: 'e5', name: 'Guardar AEMET', type: 'n8n-nodes-base.postgres', typeVersion: 2.8, position: [3120, 350],
       credentials: POSTGRES, onError: 'continueRegularOutput' },
+    webhook('w7', '0d6a3f91-5c2e-4b8d-a7f4-9e1c3b5d7a26', 'Webhook estado', 'parte-nieve-estado', [0, 1400]),
+    code('s1', 'Configuracion estado', 'configuracion.js', [260, 1400]),
+    code('s2', 'Generar estado', 'generar_estado.js', [520, 1400]),
+    { parameters: { respondWith: 'text', responseBody: '={{ JSON.stringify($json, null, 2) }}',
+        options: { responseHeaders: { entries: [{ name: 'Content-Type', value: 'application/json; charset=utf-8' }] } } },
+      id: 's3', name: 'Responder estado', type: 'n8n-nodes-base.respondToWebhook', typeVersion: 1.1, position: [780, 1400] },
     code('h4', 'Generar historico', 'generar_historico.js', [780, 1000]),
     { parameters: {
         respondWith: 'text',
@@ -207,6 +216,9 @@ const wf = {
     'AEMET pedir': { main: [[{ node: 'AEMET datos', type: 'main', index: 0 }]] },
     'AEMET datos': { main: [[{ node: 'Combinar AEMET', type: 'main', index: 0 }]] },
     'Combinar AEMET': { main: [[{ node: 'Guardar AEMET', type: 'main', index: 0 }]] },
+    'Webhook estado': { main: [[{ node: 'Configuracion estado', type: 'main', index: 0 }]] },
+    'Configuracion estado': { main: [[{ node: 'Generar estado', type: 'main', index: 0 }]] },
+    'Generar estado': { main: [[{ node: 'Responder estado', type: 'main', index: 0 }]] },
     'Webhook historico': { main: [[{ node: 'Configuracion historico', type: 'main', index: 0 }]] },
     'Webhook historico web': { main: [[{ node: 'Configuracion historico', type: 'main', index: 0 }]] },
     'Configuracion historico': { main: [[{ node: 'Leer historico', type: 'main', index: 0 }]] },
@@ -223,7 +235,47 @@ const wf = {
     'Validar IA': { main: [[{ node: 'Preparar correo', type: 'main', index: 0 }]] },
     'Preparar correo': { main: [[{ node: 'Enviar correo', type: 'main', index: 0 }]] },
   },
-  settings: { executionOrder: 'v1' },
+  // Si una ejecucion falla de verdad, n8n lanza el flujo de vigilancia
+  settings: { executionOrder: 'v1', errorWorkflow: 'ParteNieveVigila' },
 };
 fs.writeFileSync('workflow_parte_nieve.json', JSON.stringify(wf, null, 2));
 console.log('workflow_parte_nieve.json generado');
+
+// ---------- Flujo de vigilancia ----------
+//   Error en el parte (n8n lo lanza si una ejecucion del parte falla) -> Configuracion fallo -> Aviso de fallo -> Enviar aviso
+//   Cada dia 08:00 -> Configuracion estado diario -> Consultar estado -> Aviso de problemas -> Enviar aviso
+// Va aparte porque n8n solo lanza un "flujo de errores" que sea otro flujo; y asi la vigilancia no depende
+// de que el flujo del parte este sano. Los avisos usan la misma credencial SMTP que el parte.
+const vigilancia = {
+  id: 'ParteNieveVigila',
+  name: 'Vigilancia del parte de nieve',
+  nodes: [
+    { parameters: {}, id: 'v1', name: 'Error en el parte', type: 'n8n-nodes-base.errorTrigger', typeVersion: 1, position: [0, 0] },
+    code('v2', 'Configuracion fallo', 'config_avisos.js', [260, 0]),
+    code('v3', 'Aviso de fallo', 'aviso_fallo.js', [520, 0]),
+    { parameters: { rule: { interval: [{ triggerAtHour: 8, triggerAtMinute: 0 }] } }, id: 'v4', name: 'Cada dia 08:00',
+      type: 'n8n-nodes-base.scheduleTrigger', typeVersion: 1.2, position: [0, 250] },
+    code('v5', 'Configuracion estado diario', 'config_avisos.js', [260, 250]),
+    // El propio n8n, desde dentro del contenedor (puerto interno 5678)
+    { parameters: { url: 'http://localhost:5678/webhook/parte-nieve-estado', options: { timeout: 30000 } },
+      id: 'v6', name: 'Consultar estado', type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, position: [520, 250],
+      retryOnFail: true, maxTries: 3, waitBetweenTries: 5000, onError: 'continueRegularOutput' },
+    code('v7', 'Aviso de problemas', 'aviso_estado.js', [780, 250]),
+    { parameters: { fromEmail: '={{ $json.de }}', toEmail: '={{ $json.para }}', subject: '={{ $json.asunto }}',
+        emailFormat: 'text', text: '={{ $json.texto }}', options: { appendAttribution: false } },
+      id: 'v8', name: 'Enviar aviso', type: 'n8n-nodes-base.emailSend', typeVersion: 2.1, position: [1040, 125],
+      credentials: { smtp: { id: 'SmtpParteNieve01', name: 'SMTP parte de nieve' } } },
+  ],
+  connections: {
+    'Error en el parte': { main: [[{ node: 'Configuracion fallo', type: 'main', index: 0 }]] },
+    'Configuracion fallo': { main: [[{ node: 'Aviso de fallo', type: 'main', index: 0 }]] },
+    'Aviso de fallo': { main: [[{ node: 'Enviar aviso', type: 'main', index: 0 }]] },
+    'Cada dia 08:00': { main: [[{ node: 'Configuracion estado diario', type: 'main', index: 0 }]] },
+    'Configuracion estado diario': { main: [[{ node: 'Consultar estado', type: 'main', index: 0 }]] },
+    'Consultar estado': { main: [[{ node: 'Aviso de problemas', type: 'main', index: 0 }]] },
+    'Aviso de problemas': { main: [[{ node: 'Enviar aviso', type: 'main', index: 0 }]] },
+  },
+  settings: { executionOrder: 'v1' },
+};
+fs.writeFileSync('workflow_vigilancia.json', JSON.stringify(vigilancia, null, 2));
+console.log('workflow_vigilancia.json generado');

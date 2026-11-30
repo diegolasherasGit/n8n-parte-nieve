@@ -8,7 +8,8 @@ const memoria = $getWorkflowStaticData('global');
 const parte = prep.parte;
 
 const con = (ia) => [{ json: ia ? { ...parte, ia } : parte }];
-const noDisponible = (motivo) => con({ disponible: false, motivo });
+// Si se llamó a la IA y no salió bien, queda apuntado (para el estado y la vigilancia).
+const noDisponible = (motivo) => { anotarEstado(memoria, 'ia', false, motivo); return con({ disponible: false, motivo }); };
 
 if (!prep.llamar) return con(prep.ia);
 
@@ -111,4 +112,5 @@ const ia = {
   generado: new Date().toISOString(),
 };
 memoria.ia = { clave: prep.clave, resultado: ia };
+anotarEstado(memoria, 'ia', true, `${prep.proveedor}: resumen generado`);
 return con(ia);

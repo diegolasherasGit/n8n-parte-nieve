@@ -1,0 +1,217 @@
+{
+  "id": "ParteNieveVigila",
+  "name": "Vigilancia del parte de nieve",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "v1",
+      "name": "Error en el parte",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ---- Funciones comunes (src/comun.js) ----\n// build_workflow.js añade este bloque al principio de cada nodo Code, y los tests hacen lo mismo:\n// así lo que comparten varios nodos (reglas de alerta, fechas, escapar HTML) existe una sola vez.\n\n// Reglas de alerta: las usan el parte (datos del modelo) y los días medidos por AEMET.\nfunction alertasDelDia(u, { nieve_cm, racha_kmh, tmin }) {\n  const alertas = [];\n  if (nieve_cm >= u.nieve_cm) alertas.push(`NEVADA FUERTE (>= ${u.nieve_cm} cm)`);\n  if (racha_kmh >= u.racha_kmh) alertas.push(`VIENTO FUERTE: posible cierre de remontes (rachas >= ${u.racha_kmh} km/h)`);\n  if (tmin <= u.frio_c) alertas.push(`FRÍO INTENSO (<= ${u.frio_c} °C)`);\n  return alertas;\n}\n\n// Texto seguro dentro de HTML\nconst esc = s => String(s).replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\n\n// Hoy en Madrid, como AAAA-MM-DD (las fechas de Open-Meteo y AEMET van en ese formato)\nconst hoyMadrid = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' });\n\n// Las fechas son días (AAAA-MM-DD): se leen a mediodía UTC para que la zona horaria no cambie el día.\nconst fechaDia = f => new Date(`${f}T12:00:00Z`);\nconst DIAS_SEMANA = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];\nconst DIAS_CORTOS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];\nconst MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];\n// \"sábado, 28 nov\" (o \"Sábado, 28 nov\")\nconst diaLegible = (f, mayuscula = false) => {\n  const t = fechaDia(f);\n  if (isNaN(t)) return String(f);\n  const s = t.toLocaleDateString('es-ES', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'short' });\n  return mayuscula ? s.charAt(0).toUpperCase() + s.slice(1) : s;\n};\nconst diaCorto = f => DIAS_CORTOS[fechaDia(f).getUTCDay()];                         // \"sáb\"\nconst fechaCorta = f => `${Number(f.slice(8, 10))} ${MESES_CORTOS[Number(f.slice(5, 7)) - 1]}`; // \"28 nov\"\n// Estado de cada parte del sistema (para /webhook/parte-nieve-estado y la vigilancia diaria):\n// se apunta en la memoria del flujo si la última vez fue bien o mal, y por qué.\nfunction anotarEstado(memoria, componente, ok, detalle = '') {\n  const estado = memoria.estado || (memoria.estado = {});\n  const anterior = estado[componente] || {};\n  const ahora = new Date().toISOString();\n  estado[componente] = ok\n    ? { ...anterior, ultimoOk: ahora, detalle }\n    : { ...anterior, ultimoFallo: ahora, motivo: detalle };\n}\n// ---- Fin de las funciones comunes ----\n\n// Nodos \"Configuracion fallo\" y \"Configuracion estado diario\" (Code, Run Once for All Items) - vigilancia\n// Solo lo necesario para avisar: a quién y desde dónde. No usa configuracion.js a propósito: si la\n// configuración del parte está mal (p. ej. un umbral que no es un número), el parte falla, y la\n// vigilancia tiene que poder avisar de ello en vez de fallar por lo mismo.\nlet env = {};\ntry { env = $env || {}; } catch (e) { env = {}; }\nconst destino = String(env.CORREO_DESTINO || '').trim();\nreturn [{\n  json: {\n    estacion: env.ESTACION || 'Formigal-Panticosa',\n    correo: { destino, remitente: String(env.CORREO_REMITENTE || destino).trim() },\n  },\n}];\n"
+      },
+      "id": "v2",
+      "name": "Configuracion fallo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ---- Funciones comunes (src/comun.js) ----\n// build_workflow.js añade este bloque al principio de cada nodo Code, y los tests hacen lo mismo:\n// así lo que comparten varios nodos (reglas de alerta, fechas, escapar HTML) existe una sola vez.\n\n// Reglas de alerta: las usan el parte (datos del modelo) y los días medidos por AEMET.\nfunction alertasDelDia(u, { nieve_cm, racha_kmh, tmin }) {\n  const alertas = [];\n  if (nieve_cm >= u.nieve_cm) alertas.push(`NEVADA FUERTE (>= ${u.nieve_cm} cm)`);\n  if (racha_kmh >= u.racha_kmh) alertas.push(`VIENTO FUERTE: posible cierre de remontes (rachas >= ${u.racha_kmh} km/h)`);\n  if (tmin <= u.frio_c) alertas.push(`FRÍO INTENSO (<= ${u.frio_c} °C)`);\n  return alertas;\n}\n\n// Texto seguro dentro de HTML\nconst esc = s => String(s).replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\n\n// Hoy en Madrid, como AAAA-MM-DD (las fechas de Open-Meteo y AEMET van en ese formato)\nconst hoyMadrid = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' });\n\n// Las fechas son días (AAAA-MM-DD): se leen a mediodía UTC para que la zona horaria no cambie el día.\nconst fechaDia = f => new Date(`${f}T12:00:00Z`);\nconst DIAS_SEMANA = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];\nconst DIAS_CORTOS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];\nconst MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];\n// \"sábado, 28 nov\" (o \"Sábado, 28 nov\")\nconst diaLegible = (f, mayuscula = false) => {\n  const t = fechaDia(f);\n  if (isNaN(t)) return String(f);\n  const s = t.toLocaleDateString('es-ES', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'short' });\n  return mayuscula ? s.charAt(0).toUpperCase() + s.slice(1) : s;\n};\nconst diaCorto = f => DIAS_CORTOS[fechaDia(f).getUTCDay()];                         // \"sáb\"\nconst fechaCorta = f => `${Number(f.slice(8, 10))} ${MESES_CORTOS[Number(f.slice(5, 7)) - 1]}`; // \"28 nov\"\n// Estado de cada parte del sistema (para /webhook/parte-nieve-estado y la vigilancia diaria):\n// se apunta en la memoria del flujo si la última vez fue bien o mal, y por qué.\nfunction anotarEstado(memoria, componente, ok, detalle = '') {\n  const estado = memoria.estado || (memoria.estado = {});\n  const anterior = estado[componente] || {};\n  const ahora = new Date().toISOString();\n  estado[componente] = ok\n    ? { ...anterior, ultimoOk: ahora, detalle }\n    : { ...anterior, ultimoFallo: ahora, motivo: detalle };\n}\n// ---- Fin de las funciones comunes ----\n\n// Nodo \"Aviso de fallo\" (Code, Run Once for All Items) - flujo de vigilancia\n// n8n lanza este flujo cuando una ejecución del parte falla de verdad (p. ej., no se puede enviar el\n// correo de las 07:30). Prepara un correo con qué nodo falló y por qué.\nconst cfg = $('Configuracion fallo').first().json;\nconst f = $('Error en el parte').first().json;\nif (!cfg.correo.destino) return [];\n\nconst ej = f.execution || {};\nconst error = ej.error || {};\nconst nodo = ej.lastNodeExecuted || (error.node && error.node.name) || 'desconocido';\nconst texto = [\n  `Ha fallado una ejecución del flujo \"${(f.workflow && f.workflow.name) || 'Parte de nieve'}\".`,\n  '',\n  `Nodo: ${nodo}`,\n  `Error: ${String(error.message || 'sin mensaje').replace(/\\s*\\[line \\d+\\]$/, '')}`,\n  ej.id ? `Ejecución: ${ej.id}${ej.url ? ` (${ej.url})` : ''}` : '',\n  ej.mode ? `Lanzada por: ${ej.mode}` : '',\n  '',\n  'El detalle está en el editor de n8n, en Executions.',\n  'Si el fallo es del servidor de correo, este aviso tampoco podrá enviarse: revisa Executions.',\n].join('\\n').replace(/\\n{3,}/g, '\\n\\n'); // sin huecos dobles si falta algún dato\n\nreturn [{ json: { para: cfg.correo.destino, de: cfg.correo.remitente,\n  asunto: `[Fallo] Parte de nieve ${cfg.estacion}: error en \"${nodo}\"`, texto } }];\n"
+      },
+      "id": "v3",
+      "name": "Aviso de fallo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        520,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 8,
+              "triggerAtMinute": 0
+            }
+          ]
+        }
+      },
+      "id": "v4",
+      "name": "Cada dia 08:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        250
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// ---- Funciones comunes (src/comun.js) ----\n// build_workflow.js añade este bloque al principio de cada nodo Code, y los tests hacen lo mismo:\n// así lo que comparten varios nodos (reglas de alerta, fechas, escapar HTML) existe una sola vez.\n\n// Reglas de alerta: las usan el parte (datos del modelo) y los días medidos por AEMET.\nfunction alertasDelDia(u, { nieve_cm, racha_kmh, tmin }) {\n  const alertas = [];\n  if (nieve_cm >= u.nieve_cm) alertas.push(`NEVADA FUERTE (>= ${u.nieve_cm} cm)`);\n  if (racha_kmh >= u.racha_kmh) alertas.push(`VIENTO FUERTE: posible cierre de remontes (rachas >= ${u.racha_kmh} km/h)`);\n  if (tmin <= u.frio_c) alertas.push(`FRÍO INTENSO (<= ${u.frio_c} °C)`);\n  return alertas;\n}\n\n// Texto seguro dentro de HTML\nconst esc = s => String(s).replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\n\n// Hoy en Madrid, como AAAA-MM-DD (las fechas de Open-Meteo y AEMET van en ese formato)\nconst hoyMadrid = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' });\n\n// Las fechas son días (AAAA-MM-DD): se leen a mediodía UTC para que la zona horaria no cambie el día.\nconst fechaDia = f => new Date(`${f}T12:00:00Z`);\nconst DIAS_SEMANA = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];\nconst DIAS_CORTOS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];\nconst MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];\n// \"sábado, 28 nov\" (o \"Sábado, 28 nov\")\nconst diaLegible = (f, mayuscula = false) => {\n  const t = fechaDia(f);\n  if (isNaN(t)) return String(f);\n  const s = t.toLocaleDateString('es-ES', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'short' });\n  return mayuscula ? s.charAt(0).toUpperCase() + s.slice(1) : s;\n};\nconst diaCorto = f => DIAS_CORTOS[fechaDia(f).getUTCDay()];                         // \"sáb\"\nconst fechaCorta = f => `${Number(f.slice(8, 10))} ${MESES_CORTOS[Number(f.slice(5, 7)) - 1]}`; // \"28 nov\"\n// Estado de cada parte del sistema (para /webhook/parte-nieve-estado y la vigilancia diaria):\n// se apunta en la memoria del flujo si la última vez fue bien o mal, y por qué.\nfunction anotarEstado(memoria, componente, ok, detalle = '') {\n  const estado = memoria.estado || (memoria.estado = {});\n  const anterior = estado[componente] || {};\n  const ahora = new Date().toISOString();\n  estado[componente] = ok\n    ? { ...anterior, ultimoOk: ahora, detalle }\n    : { ...anterior, ultimoFallo: ahora, motivo: detalle };\n}\n// ---- Fin de las funciones comunes ----\n\n// Nodos \"Configuracion fallo\" y \"Configuracion estado diario\" (Code, Run Once for All Items) - vigilancia\n// Solo lo necesario para avisar: a quién y desde dónde. No usa configuracion.js a propósito: si la\n// configuración del parte está mal (p. ej. un umbral que no es un número), el parte falla, y la\n// vigilancia tiene que poder avisar de ello en vez de fallar por lo mismo.\nlet env = {};\ntry { env = $env || {}; } catch (e) { env = {}; }\nconst destino = String(env.CORREO_DESTINO || '').trim();\nreturn [{\n  json: {\n    estacion: env.ESTACION || 'Formigal-Panticosa',\n    correo: { destino, remitente: String(env.CORREO_REMITENTE || destino).trim() },\n  },\n}];\n"
+      },
+      "id": "v5",
+      "name": "Configuracion estado diario",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        260,
+        250
+      ]
+    },
+    {
+      "parameters": {
+        "url": "http://localhost:5678/webhook/parte-nieve-estado",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "v6",
+      "name": "Consultar estado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        520,
+        250
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// ---- Funciones comunes (src/comun.js) ----\n// build_workflow.js añade este bloque al principio de cada nodo Code, y los tests hacen lo mismo:\n// así lo que comparten varios nodos (reglas de alerta, fechas, escapar HTML) existe una sola vez.\n\n// Reglas de alerta: las usan el parte (datos del modelo) y los días medidos por AEMET.\nfunction alertasDelDia(u, { nieve_cm, racha_kmh, tmin }) {\n  const alertas = [];\n  if (nieve_cm >= u.nieve_cm) alertas.push(`NEVADA FUERTE (>= ${u.nieve_cm} cm)`);\n  if (racha_kmh >= u.racha_kmh) alertas.push(`VIENTO FUERTE: posible cierre de remontes (rachas >= ${u.racha_kmh} km/h)`);\n  if (tmin <= u.frio_c) alertas.push(`FRÍO INTENSO (<= ${u.frio_c} °C)`);\n  return alertas;\n}\n\n// Texto seguro dentro de HTML\nconst esc = s => String(s).replace(/[&<>\"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '\"': '&quot;' }[c]));\n\n// Hoy en Madrid, como AAAA-MM-DD (las fechas de Open-Meteo y AEMET van en ese formato)\nconst hoyMadrid = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' });\n\n// Las fechas son días (AAAA-MM-DD): se leen a mediodía UTC para que la zona horaria no cambie el día.\nconst fechaDia = f => new Date(`${f}T12:00:00Z`);\nconst DIAS_SEMANA = ['domingo', 'lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado'];\nconst DIAS_CORTOS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];\nconst MESES_CORTOS = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];\n// \"sábado, 28 nov\" (o \"Sábado, 28 nov\")\nconst diaLegible = (f, mayuscula = false) => {\n  const t = fechaDia(f);\n  if (isNaN(t)) return String(f);\n  const s = t.toLocaleDateString('es-ES', { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'short' });\n  return mayuscula ? s.charAt(0).toUpperCase() + s.slice(1) : s;\n};\nconst diaCorto = f => DIAS_CORTOS[fechaDia(f).getUTCDay()];                         // \"sáb\"\nconst fechaCorta = f => `${Number(f.slice(8, 10))} ${MESES_CORTOS[Number(f.slice(5, 7)) - 1]}`; // \"28 nov\"\n// Estado de cada parte del sistema (para /webhook/parte-nieve-estado y la vigilancia diaria):\n// se apunta en la memoria del flujo si la última vez fue bien o mal, y por qué.\nfunction anotarEstado(memoria, componente, ok, detalle = '') {\n  const estado = memoria.estado || (memoria.estado = {});\n  const anterior = estado[componente] || {};\n  const ahora = new Date().toISOString();\n  estado[componente] = ok\n    ? { ...anterior, ultimoOk: ahora, detalle }\n    : { ...anterior, ultimoFallo: ahora, motivo: detalle };\n}\n// ---- Fin de las funciones comunes ----\n\n// Nodo \"Aviso de problemas\" (Code, Run Once for All Items) - flujo de vigilancia\n// Cada día, después del parte de las 07:30, consulta /webhook/parte-nieve-estado. Si alguna parte está\n// fallando (AEMET rechaza la clave, la IA falla, Open-Meteo no responde, la base de datos...), avisa por\n// correo. Si todo va bien, no envía nada.\nconst cfg = $('Configuracion estado diario').first().json;\nconst r = $input.first().json;\nif (!cfg.correo.destino) return [];\n\nlet problemas, componentes = [];\nif (r.error || !Array.isArray(r.componentes)) {\n  problemas = ['No se ha podido consultar el estado del parte: el flujo principal no responde (¿está publicado?).'];\n} else {\n  if (r.ok) return [];\n  problemas = r.problemas;\n  componentes = r.componentes;\n}\nconst texto = [\n  `Problemas en el parte de nieve ${cfg.estacion}:`,\n  ...problemas.map(p => `  - ${p}`),\n  ...(componentes.length ? ['', 'Estado de cada parte:', ...componentes.map(c => `  ${c.estado === 'ok' ? '✓' : c.estado === 'fallo' ? '✗' : '·'} ${c.nombre}: ${c.estado}`)] : []),\n  '',\n  'Detalle en /webhook/parte-nieve-estado y en el editor de n8n (Executions).',\n].join('\\n');\nreturn [{ json: { para: cfg.correo.destino, de: cfg.correo.remitente,\n  asunto: `[Aviso] Parte de nieve ${cfg.estacion}: ${problemas.length} ${problemas.length === 1 ? 'problema' : 'problemas'}`, texto } }];\n"
+      },
+      "id": "v7",
+      "name": "Aviso de problemas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        780,
+        250
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $json.de }}",
+        "toEmail": "={{ $json.para }}",
+        "subject": "={{ $json.asunto }}",
+        "emailFormat": "text",
+        "text": "={{ $json.texto }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "v8",
+      "name": "Enviar aviso",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1040,
+        125
+      ],
+      "credentials": {
+        "smtp": {
+          "id": "SmtpParteNieve01",
+          "name": "SMTP parte de nieve"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Error en el parte": {
+      "main": [
+        [
+          {
+            "node": "Configuracion fallo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuracion fallo": {
+      "main": [
+        [
+          {
+            "node": "Aviso de fallo",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aviso de fallo": {
+      "main": [
+        [
+          {
+            "node": "Enviar aviso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Cada dia 08:00": {
+      "main": [
+        [
+          {
+            "node": "Configuracion estado diario",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Configuracion estado diario": {
+      "main": [
+        [
+          {
+            "node": "Consultar estado",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Consultar estado": {
+      "main": [
+        [
+          {
+            "node": "Aviso de problemas",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aviso de problemas": {
+      "main": [
+        [
+          {
+            "node": "Enviar aviso",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
