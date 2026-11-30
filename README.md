@@ -65,3 +65,6 @@ El flujo en el editor de n8n está organizado por carriles con notas ([ver el fl
 
 ## Stack
 n8n · Docker / Docker Compose · PostgreSQL · API REST (Open-Meteo, AEMET OpenData) · API de Claude y Ollama (salida estructurada) · JavaScript · SVG · GitHub Actions
+
+## Licencia
+[MIT](LICENSE). Los datos meteorológicos son de [Open-Meteo](https://open-meteo.com) y, con clave, de AEMET (Fuente: AEMET).
