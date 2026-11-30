@@ -50,7 +50,7 @@ El flujo en el editor de n8n, organizado por carriles con notas ([ver el flujo c
 5. **Estado:** cómo está cada parte, para la vigilancia (un segundo flujo que avisa por correo si algo falla).
 
 [![Histórico con gráfico de nieve, rachas y temperaturas](docs/img/historico.png)](docs/img/historico.png?raw=true)
-*Histórico con mediciones de la estación de AEMET de Formigal (Fuente: AEMET). Sin clave de AEMET, los días pasados son una estimación del modelo de Open-Meteo.*
+*Histórico de los últimos 30 días con mediciones de la estación de AEMET de Formigal (captura del 30/11/2026). Fuente: AEMET.*
 
 ## Documentación
 - [Cómo funciona](docs/funcionamiento.md): paso a paso, histórico, AEMET, vigilancia, decisiones técnicas y estructura del código.
