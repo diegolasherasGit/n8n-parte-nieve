@@ -78,7 +78,7 @@ Se consulta en dos direcciones:
 La lectura (`Leer histórico`) devuelve todos los días en **una sola fila** (`json_agg`), para no depender de cuántas filas haya, con las fechas como texto para evitar conversiones de zona horaria. Si la base de datos no responde, la página muestra un aviso y responde 503.
 
 ## Vigilancia
-![El flujo de vigilancia en el editor de n8n](img/flujo_vigilancia.png)
+[![El flujo de vigilancia en el editor de n8n](img/flujo_vigilancia.png)](img/flujo_vigilancia.png?raw=true)
 
 Hay un segundo flujo, **Vigilancia del parte de nieve** (`workflow_vigilancia.json`), para que ningún fallo pase desapercibido:
 - **Cuando una ejecución del parte falla de verdad**, por ejemplo porque no se puede enviar el correo de las 07:30 o porque una variable de configuración está mal, n8n lanza la vigilancia (`settings.errorWorkflow`). Esta manda un correo "[Fallo]" con el nodo que falló, el error y el enlace a la ejecución.

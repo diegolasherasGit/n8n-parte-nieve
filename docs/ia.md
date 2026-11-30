@@ -12,7 +12,7 @@ Sin ninguno de los dos, el parte sale igual con la nota "resumen con IA no dispo
 
 Ollama sirve para probarlo todo gratis, pero el modelo por defecto (`qwen2.5:3b`) es pequeño. En las pruebas acertó las cifras y el nivel, pero a veces se salta instrucciones: comentó la disponibilidad de las pistas aunque no está en los datos. La validación detecta cifras inventadas, niveles incoherentes y palabras de alerta en días sin alertas (esa comprobación se añadió tras ver a Ollama titular "Alerta de nieve" un día sin alertas), pero no entiende cada matiz del texto; para producción, Claude.
 
-![Parte con el resumen redactado por un modelo local (Ollama)](img/resumen_ia.png)
+[![Parte con el resumen redactado por un modelo local (Ollama)](img/resumen_ia.png)](img/resumen_ia.png?raw=true)
 *Salida real de `qwen2.5:3b` en local (Ollama, sin tarjeta gráfica). Cifras y nivel correctos, validados. Pero dice "no se esperan rachas de viento" con rachas de 41,5 km/h (por debajo del umbral de 70) y habla de las pistas: es el límite de un modelo pequeño descrito arriba.*
 
 Cómo está hecho:
