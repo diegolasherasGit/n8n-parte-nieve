@@ -30,12 +30,12 @@ if (d) {
 } else {
   throw new Error('Open-Meteo no responde y todavía no hay datos guardados');
 }
-// El dato guardado puede ser viejo: se quitan los días ya pasados y se marca como caducado si tiene más de 24 h.
+// El parte es de hoy en adelante. Open-Meteo devuelve también los días anteriores (past_days), que van
+// al histórico; y el dato guardado puede ser viejo: se marca como caducado si tiene más de 24 h.
 const MAX_EDAD_MS = 24 * 60 * 60 * 1000;
 const hoy = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' }); // AAAA-MM-DD
 const caducado = Date.now() - Date.parse(actualizado) > MAX_EDAD_MS;
-const indices = d.time.map((_, i) => i).filter(i => origen === 'en directo' || d.time[i] >= hoy);
-const dias = indices.map(i => {
+const todos = d.time.map((_, i) => {
   const fecha = d.time[i];
   const nieve = d.snowfall_sum[i];
   const racha = d.wind_gusts_10m_max[i];
@@ -52,9 +52,14 @@ const dias = indices.map(i => {
     alertas,
   };
 });
+const dias = todos.filter(x => x.fecha >= hoy);
+// Para el histórico (PostgreSQL): todos los días, solo con datos en directo (no con los de respaldo).
+const registro = origen === 'en directo'
+  ? todos.map(x => ({ ...x, tipo: x.fecha < hoy ? 'registrado' : 'previsto' }))
+  : undefined;
 const hayAlertas = dias.some(x => x.alertas.length > 0);
 const resumen = dias.map(x =>
   `${x.fecha}: ${x.tmin}/${x.tmax} °C, nieve ${x.nieve_cm} cm, rachas ${x.racha_kmh} km/h` +
   (x.alertas.length ? ` -> ${x.alertas.join('; ')}` : '')
 ).join('\n');
-return [{ json: { estacion: cfg.estacion, origen, actualizado, caducado, hayAlertas, resumen, dias } }];
+return [{ json: { estacion: cfg.estacion, origen, actualizado, caducado, hayAlertas, resumen, dias, registro } }];

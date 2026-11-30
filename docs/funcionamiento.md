@@ -27,9 +27,18 @@ Todos los disparadores comparten la misma cadena. La página **no espera a la IA
 
 ## Qué arranca `docker compose up -d`
 - **mailpit**: servidor de correo de pruebas. Recibe los correos del flujo y los muestra en http://localhost:8025, sin entregarlos a nadie.
-- **n8n-init**: se ejecuta antes de n8n en cada arranque (`docker/init.sh`). Crea las credenciales (SMTP y Anthropic), importa `workflow_parte_nieve.json` y lo publica. El flujo tiene un id fijo, así que en cada arranque se actualiza en lugar de duplicarse.
+- **n8n-init**: se ejecuta antes de n8n en cada arranque (`docker/init.sh`). Crea las credenciales (SMTP, Anthropic y PostgreSQL), importa `workflow_parte_nieve.json` y lo publica. El flujo tiene un id fijo, así que en cada arranque se actualiza en lugar de duplicarse.
+- **postgres**: base de datos del histórico (tabla `dia_meteo`, que se crea sola la primera vez con `docker/postgres/esquema.sql`). No abre ningún puerto fuera de Docker; para consultarla: `docker compose exec postgres psql -U parte_nieve parte_nieve`.
 - **n8n**: arranca con la cuenta del editor ya creada (`N8N_INSTANCE_OWNER_*`) y el flujo publicado.
 - **ollama** y **ollama-modelo** (solo con el perfil `ia-local`): el modelo de IA local y la descarga del modelo la primera vez.
+
+## Histórico en PostgreSQL
+La consulta a Open-Meteo pide también los **30 días anteriores** (`past_days=30`). El parte solo muestra de hoy en adelante; todos los días, pasados ("registrado") y previstos, se guardan en la tabla `dia_meteo` con sus alertas. Si un día ya existe se actualiza: un día previsto pasa a "registrado" cuando ya ha pasado.
+
+- El guardado va **después de responder**: no hace esperar a nadie, y si la base de datos falla, el parte ya ha salido.
+- Solo se guarda con datos en directo, nunca con los de respaldo.
+- La consulta es **parametrizada**: los valores van como parámetros (`$1`, `$2`), nunca pegados al SQL, e inserta o actualiza todos los días en una sola sentencia (`jsonb_to_recordset` + `ON CONFLICT`).
+- Los días pasados son datos del modelo de Open-Meteo, no mediciones de una estación meteorológica.
 
 ## Control de calidad de datos
 Antes de usar la respuesta de la API se valida: series completas, misma longitud y valores plausibles (p. ej. temperatura entre -50 y 45 °C). Si algo no cuadra, el flujo no lo usa y recurre a los datos de respaldo, indicándolo en la página.
@@ -54,6 +63,8 @@ src/generar_respuesta.js  respuesta JSON y página web del parte (nodo Code)
 src/preparar_correo.js  aviso por correo cuando hay alertas (nodo Code)
 src/preparar_ia.js      petición a la IA (Claude u Ollama) con salida estructurada y caché (nodo Code)
 src/validar_ia.js       validación de la respuesta de la IA (nodo Code)
+src/preparar_historico.js  días que se guardan en PostgreSQL (nodo Code)
+docker/postgres/esquema.sql  tabla dia_meteo (se crea sola el primer arranque)
 tests/parte.test.js     tests (node:test)
 tests/e2e.sh            prueba de extremo a extremo con docker compose
 build_workflow.js       genera workflow_parte_nieve.json desde src/

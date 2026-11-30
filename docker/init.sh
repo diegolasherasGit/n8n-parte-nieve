@@ -1,7 +1,7 @@
 #!/bin/sh
 # Servicio "n8n-init" de docker-compose: deja n8n listo antes de arrancarlo, sin pasos manuales.
-#   1. Crea/actualiza las credenciales: SMTP (variables SMTP_*, por defecto Mailpit) y Anthropic
-#      (ANTHROPIC_API_KEY; sin clave se crea igualmente y el flujo no llama a la API).
+#   1. Crea/actualiza las credenciales: SMTP (variables SMTP_*, por defecto Mailpit), Anthropic
+#      (ANTHROPIC_API_KEY; sin clave se crea igualmente y el flujo no llama a la API) y PostgreSQL.
 #   2. Importa el flujo (siempre con el mismo id, asi que se actualiza en vez de duplicarse).
 #   3. Lo publica, para que funcionen los webhooks y la ejecucion diaria.
 # Se ejecuta en cada "docker compose up": si cambias el flujo o el .env, basta con volver a lanzarlo.
@@ -22,6 +22,10 @@ const cred = [{
 }, {
   id: 'AnthropicParte01', name: 'Anthropic parte de nieve', type: 'anthropicApi',
   data: { apiKey: e.ANTHROPIC_API_KEY || 'sin-clave', url: 'https://api.anthropic.com' },
+}, {
+  id: 'PostgresParte001', name: 'PostgreSQL parte de nieve', type: 'postgres',
+  data: { host: 'postgres', port: 5432, database: 'parte_nieve', user: 'parte_nieve',
+          password: e.POSTGRES_PASSWORD, ssl: 'disable', allowUnauthorizedCerts: false },
 }];
 require('fs').writeFileSync('/tmp/credencial.json', JSON.stringify(cred));
 "
@@ -36,7 +40,7 @@ reintentar() {
   return 1
 }
 
-echo "==> Credenciales: SMTP (${SMTP_HOST}:${SMTP_PORT}), Anthropic ($([ -n "${ANTHROPIC_API_KEY:-}" ] && echo 'con clave' || echo 'sin clave'))"
+echo "==> Credenciales: SMTP (${SMTP_HOST}:${SMTP_PORT}), Anthropic ($([ -n "${ANTHROPIC_API_KEY:-}" ] && echo 'con clave' || echo 'sin clave')), PostgreSQL"
 reintentar n8n import:credentials --input=/tmp/credencial.json
 rm -f /tmp/credencial.json
 

@@ -4,9 +4,10 @@
 //   Cada dia 07:30 / Webhook JSON / Webhook pagina web / Webhook probar correo
 //     -> Configuracion -> Open-Meteo API -> Generar parte -> Preparar IA -> Generar respuesta
 //          -> Responder                                   (1.o: la pagina contesta ya, sin esperar a la IA)
+//          -> Preparar historico -> Guardar historico     (2.o: PostgreSQL, tabla dia_meteo)
 //          -> ¿Llamar a la IA? -> ¿Claude u Ollama? -> Claude API | Ollama local -> Validar IA
 //                              \-> (no) ------------------------------------------> Validar IA
-//             -> Preparar correo -> Enviar correo        (2.o: el correo ya lleva el resumen)
+//             -> Preparar correo -> Enviar correo        (3.o: el correo ya lleva el resumen)
 // La pagina NO espera a la IA: muestra el resumen guardado para esta situacion o "se esta redactando".
 // La IA trabaja despues de responder y guarda el texto para la siguiente visita. "Responder" esta mas
 // arriba que "¿Llamar a la IA?" en el lienzo: n8n (executionOrder v1) ejecuta las ramas de arriba a abajo.
@@ -39,6 +40,14 @@ const condicion = (nodeId, id, name, leftValue, operator, rightValue, pos) => ({
 const RESPUESTA_PRUEBA = "{ correo: $json.correoPrueba, ver_correos: 'http://localhost:8025 (si usas Mailpit)', parte: $json.parte }";
 // La rama de IA va despues de "Generar respuesta": lee lo que preparo "Preparar IA".
 const PREP = "$('Preparar IA').first().json";
+// Inserta o actualiza todos los dias de una vez: $2 es un JSON con las filas (un valor aunque tenga comas).
+const SQL_GUARDAR = `INSERT INTO dia_meteo (estacion, fecha, tipo, tmin, tmax, nieve_cm, racha_kmh, alertas, actualizado)
+SELECT $1, f.fecha, f.tipo, f.tmin, f.tmax, f.nieve_cm, f.racha_kmh, f.alertas, now()
+FROM jsonb_to_recordset($2::jsonb) AS f(fecha date, tipo text, tmin numeric, tmax numeric, nieve_cm numeric, racha_kmh numeric, alertas jsonb)
+ON CONFLICT (estacion, fecha) DO UPDATE SET
+  tipo = EXCLUDED.tipo, tmin = EXCLUDED.tmin, tmax = EXCLUDED.tmax, nieve_cm = EXCLUDED.nieve_cm,
+  racha_kmh = EXCLUDED.racha_kmh, alertas = EXCLUDED.alertas, actualizado = now();`;
+const POSTGRES = { postgres: { id: 'PostgresParte001', name: 'PostgreSQL parte de nieve' } };
 
 const wf = {
   // Id fijo: docker/init.sh lo importa en cada arranque y asi se actualiza en vez de duplicarse.
@@ -56,7 +65,9 @@ const wf = {
           { name: 'latitude', value: '={{ $json.latitud }}' }, { name: 'longitude', value: '={{ $json.longitud }}' },
           { name: 'elevation', value: '={{ $json.altitud }}' },
           { name: 'daily', value: 'temperature_2m_max,temperature_2m_min,snowfall_sum,wind_gusts_10m_max' },
-          { name: 'timezone', value: 'Europe/Madrid' }, { name: 'forecast_days', value: '3' } ] },
+          { name: 'timezone', value: 'Europe/Madrid' }, { name: 'forecast_days', value: '3' },
+          // Los 30 dias anteriores tambien: van al historico (PostgreSQL); el parte es de hoy en adelante.
+          { name: 'past_days', value: '30' } ] },
         // Sin timeout, n8n espera hasta 5 minutos por intento (15 con los reintentos). Con 10 s, si la
         // API no responde se pasa a los datos de respaldo en ~35 s como mucho.
         options: { timeout: 10000 } },
@@ -93,6 +104,14 @@ const wf = {
       id: 'i6', name: 'Ollama local', type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, position: [2080, 500],
       onError: 'continueRegularOutput' },
     code('i4', 'Validar IA', 'validar_ia.js', [2340, 500]),
+    code('h1', 'Preparar historico', 'preparar_historico.js', [1560, 350]),
+    { parameters: {
+        operation: 'executeQuery', query: SQL_GUARDAR,
+        options: { queryReplacement: '={{ $json.estacion }},{{ JSON.stringify($json.filas) }}' } },
+      id: 'h2', name: 'Guardar historico', type: 'n8n-nodes-base.postgres', typeVersion: 2.8, position: [1820, 350],
+      credentials: POSTGRES,
+      // Si la base de datos falla, el parte ya ha salido: no se corta la ejecucion (IA y correo siguen).
+      onError: 'continueRegularOutput' },
     { parameters: {
         respondWith: 'text',
         responseBody: `={{ ${ES_WEB} ? $json.html : JSON.stringify(${ES_PRUEBA} ? ${RESPUESTA_PRUEBA} : $json.parte, null, 2) }}`,
@@ -117,7 +136,11 @@ const wf = {
     'Open-Meteo API': { main: [[{ node: 'Generar parte', type: 'main', index: 0 }]] },
     'Generar parte': { main: [[{ node: 'Preparar IA', type: 'main', index: 0 }]] },
     'Preparar IA': { main: [[{ node: 'Generar respuesta', type: 'main', index: 0 }]] },
-    'Generar respuesta': { main: [[{ node: 'Responder', type: 'main', index: 0 }, { node: '¿Llamar a la IA?', type: 'main', index: 0 }]] },
+    'Generar respuesta': { main: [[
+      { node: 'Responder', type: 'main', index: 0 },
+      { node: 'Preparar historico', type: 'main', index: 0 },
+      { node: '¿Llamar a la IA?', type: 'main', index: 0 } ]] },
+    'Preparar historico': { main: [[{ node: 'Guardar historico', type: 'main', index: 0 }]] },
     '¿Llamar a la IA?': { main: [
       [{ node: '¿Claude u Ollama?', type: 'main', index: 0 }],
       [{ node: 'Validar IA', type: 'main', index: 0 }] ] },

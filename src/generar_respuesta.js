@@ -3,7 +3,8 @@
 // Si hay resumen de IA (ya validado por "Validar IA"), va arriba; las tarjetas son siempre los datos del sistema.
 // Le llega la salida de "Preparar IA": el parte, con el campo "ia" de lo que se puede mostrar ya.
 const entrada = $input.first().json;
-const p = entrada.parte || entrada;
+// "registro" (todos los días, para el histórico) no forma parte del parte público.
+const { registro, ...p } = entrada.parte || entrada;
 const cfg = $('Configuracion').first().json;
 
 // Respuesta del webhook "probar correo". Se responde antes de enviar el correo (y antes de la IA),

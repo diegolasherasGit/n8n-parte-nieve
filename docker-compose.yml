@@ -2,6 +2,7 @@
 #   - Parte de nieve (web):   http://localhost:5678/webhook/parte-nieve-web
 #   - Parte de nieve (JSON):  http://localhost:5678/webhook/parte-nieve
 #   - Probar el correo:       http://localhost:5678/webhook/parte-nieve-probar-correo
+#   - Histórico (web / JSON): http://localhost:5678/webhook/parte-nieve-historico-web  ·  .../parte-nieve-historico
 #   - Correos recibidos:      http://localhost:8025   (Mailpit)
 #   - Editor de n8n:          http://localhost:5678   (demo@example.com / ParteNieve-demo1)
 # Cualquier valor se puede cambiar en un archivo .env (ver .env.example), sin tocar este archivo.
@@ -21,6 +22,27 @@ services:
     restart: unless-stopped
     ports:
       - "8025:8025"
+
+  # Base de datos del histórico (tabla dia_meteo). La tabla se crea sola la primera vez
+  # (docker/postgres/esquema.sql). Sin puerto hacia fuera: para consultarla,
+  #   docker compose exec postgres psql -U parte_nieve parte_nieve
+  postgres:
+    image: postgres:17.12-alpine
+    restart: unless-stopped
+    environment:
+      - POSTGRES_DB=parte_nieve
+      - POSTGRES_USER=parte_nieve
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-parte-nieve-demo}
+      - TZ=Europe/Madrid
+      - PGTZ=Europe/Madrid
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U parte_nieve -d parte_nieve"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
 
   # Modelo de IA local y gratuito (opcional: solo con el perfil "ia-local").
   ollama:
@@ -42,7 +64,7 @@ services:
       - OLLAMA_HOST=ollama:11434
     entrypoint: ["/bin/sh", "-c", "until ollama list >/dev/null 2>&1; do sleep 1; done; ollama pull ${OLLAMA_MODELO:-qwen2.5:3b}"]
 
-  # Se ejecuta una vez en cada arranque: credencial SMTP, importa el flujo y lo publica (docker/init.sh).
+  # Se ejecuta una vez en cada arranque: credenciales, importa el flujo y lo publica (docker/init.sh).
   n8n-init:
     <<: *n8n
     entrypoint: ["/bin/sh", "/proyecto/docker/init.sh"]
@@ -58,6 +80,8 @@ services:
       - SMTP_PASSWORD=${SMTP_PASSWORD:-}
       # Resumen con IA (opcional). Sin clave, el parte sale igual sin el resumen.
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
+      # Base de datos del histórico
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-parte-nieve-demo}
     volumes:
       - n8n_data:/home/node/.n8n
       - ./workflow_parte_nieve.json:/proyecto/workflow_parte_nieve.json:ro
@@ -72,6 +96,8 @@ services:
         condition: service_completed_successfully
       mailpit:
         condition: service_started
+      postgres:
+        condition: service_healthy
     ports:
       - "5678:5678"
     environment:
@@ -110,3 +136,4 @@ services:
 volumes:
   n8n_data:
   ollama_data:
+  postgres_data:

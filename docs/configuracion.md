@@ -17,6 +17,7 @@ Todo tiene un valor por defecto. Para cambiar algo, copia `.env.example` como `.
 | `ANTHROPIC_API_KEY` | (vacía) | Clave de la API de Anthropic |
 | `IA_MODELO` | `claude-opus-5-5` | Modelo de Claude |
 | `OLLAMA_MODELO` | `qwen2.5:3b` | Modelo local de Ollama |
+| `POSTGRES_PASSWORD` | `parte-nieve-demo` | Contraseña de la base de datos del histórico (solo accesible dentro de Docker) |
 | `N8N_USUARIO`, `N8N_CONTRASENA_HASH` | `demo@example.com`, hash de `ParteNieve-demo1` | Cuenta del editor de n8n |
 
 El nodo *Configuracion* lee las variables del parte con `$env`, por eso el compose incluye `N8N_BLOCK_ENV_ACCESS_IN_NODE=false`. Si una tiene un valor que no es un número, el flujo falla con un mensaje que lo indica. Si cambias las coordenadas, los datos de respaldo del punto anterior no se usan.

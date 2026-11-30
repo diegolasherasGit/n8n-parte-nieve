@@ -196,8 +196,11 @@ test('workflow: una sola cadena para los tres disparadores', () => {
   assert.deepStrictEqual(siguiente('Generar parte'), ['Preparar IA']);
   assert.deepStrictEqual(siguiente('Preparar IA'), ['Generar respuesta']);
   // Responder antes que la IA: la pagina no espera a que la IA termine
-  assert.deepStrictEqual(siguiente('Generar respuesta'), ['Responder', '¿Llamar a la IA?']);
-  assert.ok(nodo('Responder').position[1] < nodo('¿Llamar a la IA?').position[1], 'n8n ejecuta las ramas de arriba a abajo');
+  assert.deepStrictEqual(siguiente('Generar respuesta'), ['Responder', 'Preparar historico', '¿Llamar a la IA?']);
+  // n8n ejecuta las ramas de arriba a abajo: primero responde, luego guarda el historico, luego la IA
+  assert.ok(nodo('Responder').position[1] < nodo('Preparar historico').position[1]);
+  assert.ok(nodo('Preparar historico').position[1] < nodo('¿Llamar a la IA?').position[1]);
+  assert.deepStrictEqual(siguiente('Preparar historico'), ['Guardar historico']);
   const ramas = n => wf.connections[n].main.map(r => r.map(c => c.node));
   assert.deepStrictEqual(ramas('¿Llamar a la IA?'), [['¿Claude u Ollama?'], ['Validar IA']]);
   assert.deepStrictEqual(ramas('¿Claude u Ollama?'), [['Claude API'], ['Ollama local']]);
@@ -288,11 +291,13 @@ test('el dato guardado de otras coordenadas no se usa', () => {
 
 test('respuesta: incluye el parte para el JSON y la pagina con fechas legibles', () => {
   const parte = ejecutarNodo('generar_parte.js', {
-    daily: { time: ['2026-11-28'], temperature_2m_max: [2], temperature_2m_min: [-3], snowfall_sum: [0], wind_gusts_10m_max: [30] },
+    daily: { time: ['2037-11-28'], temperature_2m_max: [2], temperature_2m_min: [-3], snowfall_sum: [0], wind_gusts_10m_max: [30] },
   });
   const r = ejecutarNodo('generar_respuesta.js', parte);
   assert.strictEqual(r.sinDatos, false);
-  assert.deepStrictEqual(r.parte, parte);
+  const { registro, ...publico } = parte;
+  assert.ok(Array.isArray(registro));
+  assert.deepStrictEqual(r.parte, publico); // el registro del historico no sale en el JSON publico
   assert.ok(r.html.includes('sábado, 28 nov'));
   assert.ok(!r.html.includes(parte.actualizado)); // la hora ya no sale en formato ISO
 });
@@ -372,7 +377,7 @@ test('configuracion: correo vacio por defecto', () => {
 
 test('correo: las fechas se escriben como en la web', () => {
   const resp = ejecutarNodo('generar_parte.js', {
-    daily: { time: ['2026-11-29'], temperature_2m_max: [2], temperature_2m_min: [-3], snowfall_sum: [15], wind_gusts_10m_max: [30] },
+    daily: { time: ['2037-11-29'], temperature_2m_max: [2], temperature_2m_min: [-3], snowfall_sum: [15], wind_gusts_10m_max: [30] },
   });
   const c = ejecutarNodo('preparar_correo.js', resp, {}, { env: ENV_CORREO, programado: true });
   assert.ok(c.texto.includes('Domingo, 29 nov:'));
@@ -380,7 +385,7 @@ test('correo: las fechas se escriben como en la web', () => {
   // La prevision completa tambien con fechas legibles, sin el formato AAAA-MM-DD
   assert.ok(c.texto.includes('Domingo, 29 nov: -3 / 2 °C, nieve 15 cm, rachas 30 km/h (ALERTA)'));
   assert.ok(c.html.includes('<td style="padding:4px 12px 4px 0">Domingo, 29 nov</td>'));
-  assert.ok(!c.texto.includes('2026-11-29') && !c.html.includes('2026-11-29'));
+  assert.ok(!c.texto.includes('2037-11-29') && !c.html.includes('2037-11-29'));
 });
 
 test('correo de prueba: se envia aunque no haya alertas, marcado como prueba', () => {
@@ -417,9 +422,9 @@ test('datos de respaldo sin coordenadas: no se usan', () => {
 
 // ---------- resumen redactado con IA ----------
 const ENV_IA = { ANTHROPIC_CONFIGURADA: 'true' };
-// Parte con fecha fija (domingo 29 de noviembre de 2026) para que la comprobacion de cifras no dependa del dia
+// Parte con fecha fija y futura (domingo 29 de noviembre de 2037) para que la comprobacion de cifras no dependa del dia
 const parteFijo = (nieve, racha, tmin) => ejecutarNodo('generar_parte.js', {
-  daily: { time: ['2026-11-29'], temperature_2m_max: [2], temperature_2m_min: [tmin], snowfall_sum: [nieve], wind_gusts_10m_max: [racha] },
+  daily: { time: ['2037-11-29'], temperature_2m_max: [2], temperature_2m_min: [tmin], snowfall_sum: [nieve], wind_gusts_10m_max: [racha] },
 });
 const prepararIa = (parte, memoria = {}, env = ENV_IA) => ejecutarNodo('preparar_ia.js', parte, memoria, { env });
 const respuestaApi = (salida, extra = {}) => ({
@@ -743,4 +748,65 @@ test('IA: con alertas reales, hablar de alertas es correcto', () => {
     titular: 'Alerta por viento el domingo', resumen: 'Rachas de hasta 85 km/h: posible cierre de remontes.', nivel: 'peligro', recomendaciones: ['Consulta el estado de los remontes.'],
   }));
   assert.strictEqual(r.ia.disponible, true, r.ia.motivo);
+});
+
+// ---------- historico (PostgreSQL) ----------
+// Open-Meteo con past_days: dias anteriores + hoy + futuros
+const conPasados = () => ({
+  daily: {
+    time: [diaMadrid(-2), diaMadrid(-1), diaMadrid(0), diaMadrid(1)],
+    temperature_2m_max: [1, 2, 3, 4], temperature_2m_min: [-5, -12, -3, -2],
+    snowfall_sum: [20, 0, 0, 0], wind_gusts_10m_max: [30, 40, 80, 20],
+  },
+});
+
+test('historico: el parte es de hoy en adelante y el registro lleva todos los dias', () => {
+  const p = ejecutarNodo('generar_parte.js', conPasados());
+  assert.deepStrictEqual(p.dias.map(d => d.fecha), [diaMadrid(0), diaMadrid(1)]);
+  assert.deepStrictEqual(p.registro.map(d => [d.fecha, d.tipo]),
+    [[diaMadrid(-2), 'registrado'], [diaMadrid(-1), 'registrado'], [diaMadrid(0), 'previsto'], [diaMadrid(1), 'previsto']]);
+  // Las alertas de los dias pasados se calculan igual (nevada hace 2 dias, frio ayer)
+  assert.ok(p.registro[0].alertas[0].startsWith('NEVADA'));
+  assert.ok(p.registro[1].alertas[0].startsWith('FRÍO'));
+  // Las alertas del parte solo cuentan de hoy en adelante
+  assert.strictEqual(p.hayAlertas, true);
+  assert.ok(p.dias[0].alertas[0].startsWith('VIENTO'));
+});
+
+test('historico: con datos de respaldo no hay registro (no hay nada nuevo que guardar)', () => {
+  const memoria = {};
+  ejecutarNodo('generar_parte.js', conPasados(), memoria);
+  const p = ejecutarNodo('generar_parte.js', { error: 'timeout' }, memoria);
+  assert.strictEqual(p.registro, undefined);
+  assert.strictEqual(ejecutarNodo('preparar_historico.js', {}, {}, { nodos: { 'Generar parte': p } }), null);
+});
+
+test('historico: prepara las filas para PostgreSQL', () => {
+  const p = ejecutarNodo('generar_parte.js', conPasados());
+  const h = ejecutarNodo('preparar_historico.js', {}, {}, { nodos: { 'Generar parte': p } });
+  assert.strictEqual(h.estacion, 'Formigal-Panticosa');
+  assert.strictEqual(h.filas.length, 4);
+  assert.deepStrictEqual(Object.keys(h.filas[0]).sort(), ['alertas', 'fecha', 'nieve_cm', 'racha_kmh', 'tipo', 'tmax', 'tmin']);
+  // Con el API del tiempo caido (parte = { error }), nada
+  assert.strictEqual(ejecutarNodo('preparar_historico.js', {}, {}, { nodos: { 'Generar parte': { error: 'x' } } }), null);
+});
+
+test('historico: nodo de PostgreSQL, consulta parametrizada y esquema', () => {
+  const wf = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'workflow_parte_nieve.json'), 'utf8'));
+  const n = wf.nodes.find(x => x.name === 'Guardar historico');
+  assert.strictEqual(n.type, 'n8n-nodes-base.postgres');
+  assert.strictEqual(n.parameters.operation, 'executeQuery');
+  assert.match(n.parameters.query, /INSERT INTO dia_meteo .*ON CONFLICT \(estacion, fecha\) DO UPDATE/s);
+  assert.ok(!/\$\{|'\s*\+/.test(n.parameters.query), 'sin valores concatenados en el SQL: todo va como parametro');
+  assert.strictEqual(n.parameters.options.queryReplacement, '={{ $json.estacion }},{{ JSON.stringify($json.filas) }}');
+  assert.deepStrictEqual(n.credentials, { postgres: { id: 'PostgresParte001', name: 'PostgreSQL parte de nieve' } });
+  assert.strictEqual(n.onError, 'continueRegularOutput');
+  const om = wf.nodes.find(x => x.name === 'Open-Meteo API').parameters.queryParameters.parameters;
+  assert.strictEqual(om.find(p => p.name === 'past_days').value, '30');
+  // Las columnas del INSERT existen en el esquema
+  const esquema = fs.readFileSync(path.join(__dirname, '..', 'docker', 'postgres', 'esquema.sql'), 'utf8');
+  for (const col of ['estacion', 'fecha', 'tipo', 'tmin', 'tmax', 'nieve_cm', 'racha_kmh', 'alertas', 'actualizado']) {
+    assert.match(esquema, new RegExp(`\\n\\s+${col}\\s`), `columna ${col}`);
+  }
+  assert.ok(fs.readFileSync(path.join(__dirname, '..', 'docker', 'init.sh'), 'utf8').includes("id: 'PostgresParte001'"));
 });

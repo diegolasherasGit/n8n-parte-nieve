@@ -6,6 +6,7 @@ Este `docker-compose.yml` está pensado para probar el proyecto en local. Antes 
   ```
 - **La cuenta del editor se gestiona solo desde el `.env`.** n8n la vuelve a aplicar en cada arranque, así que si cambias la contraseña desde el editor, se pierde al reiniciar.
 - **Desactiva el webhook de prueba** (`PERMITIR_PRUEBA_CORREO=false`): no pide contraseña, así que cualquiera podría hacer que se envíen correos.
+- **Cambia la contraseña de PostgreSQL** (`POSTGRES_PASSWORD`). La base de datos no abre ningún puerto fuera de Docker, pero la contraseña de demo es pública. Si la cambias después del primer arranque, borra antes el volumen (`docker compose down -v`), porque PostgreSQL solo la aplica al crear la base de datos.
 - **Sirve n8n por HTTPS** y quita `N8N_SECURE_COOKIE=false`.
 
 Lo que ya está resuelto: la contraseña del correo solo está en el `.env` (fuera de git) y en el servicio `n8n-init`, que la guarda cifrada en n8n; el servicio `n8n` no la recibe como variable de entorno, así que los nodos *Code* (que pueden leer `$env`) no tienen acceso a ella.
