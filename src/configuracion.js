@@ -56,5 +56,11 @@ return [{
       modelo: proveedorIa === 'ollama' ? (env.OLLAMA_MODELO || 'qwen2.5:3b') : (env.IA_MODELO || 'claude-opus-5-5'),
       urlOllama: env.OLLAMA_URL || 'http://ollama:11434',
     },
+    // Mediciones de la estación de AEMET (opcional). AEMET_CONFIGURADA solo dice si hay clave; la
+    // clave la tiene la credencial de n8n (la crea n8n-init), nunca este nodo.
+    aemet: {
+      activa: env.AEMET_CONFIGURADA === 'true',
+      estacion: (env.AEMET_ESTACION || '9445L').trim(),
+    },
   },
 }];

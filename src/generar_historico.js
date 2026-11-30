@@ -26,18 +26,27 @@ if (entrada.error || !Array.isArray(entrada.dias)) {
   return [{ json: { html, historico: { error: 'no se ha podido leer la base de datos del histórico' }, sinDatos: true } }];
 }
 
-const dias = entrada.dias;
+const dias = entrada.dias.map(d => ({ ...d, fuentes: d.fuentes || {}, precip_mm: d.precip_mm ?? null }));
+const hayMedidos = dias.some(d => d.tipo === 'medido');
+const nota = hayMedidos
+  ? `Días medidos: temperatura, precipitación y racha (cuando la hay) de la estación de AEMET ${cfg.aemet.estacion} (Fuente: AEMET). ` +
+    'La nieve es siempre estimación del modelo: la estación no la mide. Días estimados: modelo de Open-Meteo, no mediciones. Días sombreados: previsión.'
+  : NOTA;
+const deEstacion = (d, campo) => d.fuentes[campo] === 'estacion';
 // El resumen es de los días pasados (no de la previsión).
 const pasados = dias.filter(d => d.tipo !== 'previsto');
+const conPrecip = pasados.filter(d => d.precip_mm !== null);
 const resumen = pasados.length ? {
   dias: pasados.length,
   estimados: pasados.filter(d => d.tipo === 'estimado').length,
+  medidos: pasados.filter(d => d.tipo === 'medido').length,
+  precip_total_mm: conPrecip.length ? Math.round(conPrecip.reduce((t, d) => t + d.precip_mm, 0) * 10) / 10 : null,
   nieve_total_cm: Math.round(pasados.reduce((t, d) => t + d.nieve_cm, 0) * 10) / 10,
   racha_max_kmh: Math.max(...pasados.map(d => d.racha_kmh)),
   temperatura_min_c: Math.min(...pasados.map(d => d.tmin)),
   dias_con_alerta: pasados.filter(d => d.alertas.length).length,
 } : null;
-const historico = { estacion: cfg.estacion, nota: NOTA, umbrales: u, resumen, dias };
+const historico = { estacion: cfg.estacion, nota, fuente_mediciones: hayMedidos ? `AEMET, estación ${cfg.aemet.estacion}` : null, umbrales: u, resumen, dias };
 
 // ---------- gráfico (SVG) ----------
 const W = 960, IZQ = 52, DER = 100, ANCHO = W - IZQ - DER;
@@ -131,17 +140,24 @@ ${banda}${pNieve}${pRacha}${pTemp}${fechas}${alertas}
 
 // ---------- página ----------
 const tarjeta = (etiqueta, valor, nota) => `<div class="tarjeta"><div class="t-etiqueta">${esc(etiqueta)}</div><div class="t-valor">${valor}</div>${nota ? `<div class="t-nota">${esc(nota)}</div>` : ''}</div>`;
-// Si alguna cifra sale de días estimados por el modelo, la tarjeta lo dice.
-const est = resumen && resumen.estimados ? 'estimación del modelo' : '';
-const tarjetas = resumen ? `<div class="tarjetas">
-${tarjeta(`Nieve acumulada (${resumen.dias} días)`, `${num(resumen.nieve_total_cm)} cm`, est)}
-${tarjeta('Racha máxima', `${num(resumen.racha_max_kmh)} km/h`, est)}
-${tarjeta('Temperatura más baja', `${num(resumen.temperatura_min_c)} °C`, est)}
-${tarjeta('Días con alerta', `${resumen.dias_con_alerta}`, est)}
+// Cada tarjeta dice de dónde salen sus cifras: medidas por la estación, estimadas por el modelo, o una mezcla.
+const origen = medidos => !resumen ? '' : medidos === 0 ? 'estimación del modelo'
+  : medidos === resumen.dias ? 'medida (AEMET)' : `medida ${medidos} de ${resumen.dias} días (AEMET)`;
+const nRacha = pasados.filter(d => deEstacion(d, 'racha_kmh')).length;
+const nTemp = pasados.filter(d => deEstacion(d, 'tmin')).length;
+const tarjetas = resumen ? `<h2 class="periodo">Últimos ${resumen.dias} días</h2><div class="tarjetas">
+${tarjeta('Nieve acumulada', `${num(resumen.nieve_total_cm)} cm`, 'estimación del modelo')}
+${resumen.precip_total_mm !== null ? tarjeta('Precipitación', `${num(resumen.precip_total_mm)} mm`, `medida ${conPrecip.length} de ${resumen.dias} días (AEMET)`) : ''}
+${tarjeta('Racha máxima', `${num(resumen.racha_max_kmh)} km/h`, origen(nRacha))}
+${tarjeta('Mínima más baja', `${num(resumen.temperatura_min_c)} °C`, origen(nTemp))}
+${tarjeta('Días con alerta', `${resumen.dias_con_alerta}`, origen(resumen.medidos) === 'estimación del modelo' ? 'estimación del modelo' : 'con datos medidos y estimados')}
 </div>` : '';
 const filas = dias.map(d => `<tr${d.tipo === 'previsto' ? ' class="fila-prevision"' : ''}><td>${esc(diaSemana(d.fecha))} ${esc(fechaCorta(d.fecha))}</td><td>${esc(TIPOS[d.tipo] || d.tipo)}</td>
-<td class="n">${num(d.tmin)}</td><td class="n">${num(d.tmax)}</td><td class="n">${num(d.nieve_cm)}</td><td class="n">${num(d.racha_kmh)}</td><td>${esc(d.alertas.join('; ') || '—')}</td></tr>`).join('\n');
-const datosJs = JSON.stringify(dias.map(d => ({ f: `${diaSemana(d.fecha)} ${fechaCorta(d.fecha)}`, t: TIPOS[d.tipo] || d.tipo, n: d.nieve_cm, r: d.racha_kmh, a: d.tmin, b: d.tmax, al: d.alertas })))
+<td class="n">${num(d.tmin)}</td><td class="n">${num(d.tmax)}</td><td class="n">${num(d.nieve_cm)}</td>
+<td class="n">${num(d.racha_kmh)}${d.tipo === 'medido' && !deEstacion(d, 'racha_kmh') ? ' (modelo)' : ''}</td>
+<td class="n">${d.precip_mm === null ? '—' : num(d.precip_mm)}</td><td>${esc(d.alertas.join('; ') || '—')}</td></tr>`).join('\n');
+const datosJs = JSON.stringify(dias.map(d => ({ f: `${diaSemana(d.fecha)} ${fechaCorta(d.fecha)}`, t: TIPOS[d.tipo] || d.tipo, n: d.nieve_cm, r: d.racha_kmh,
+  rm: d.tipo === 'medido' && !deEstacion(d, 'racha_kmh'), pr: d.precip_mm, a: d.tmin, b: d.tmax, al: d.alertas })))
   .replace(/</g, '\\u003c');
 
 const html = `<!doctype html><html lang="es"><head><meta charset="utf-8">
@@ -155,10 +171,11 @@ const html = `<!doctype html><html lang="es"><head><meta charset="utf-8">
 body{margin:0}
 .viz{font-family:system-ui,-apple-system,"Segoe UI",sans-serif;background:var(--fondo);color:var(--texto);padding:24px}
 h1{margin:0 0 4px} .sub{color:var(--texto-2);margin:0 0 20px} a{color:var(--serie-1)}
-.tarjetas{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px;margin-bottom:16px}
+.tarjetas{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}
 .tarjeta,.lienzo,details{background:var(--superficie);border-radius:12px;padding:14px 16px;box-shadow:0 1px 4px rgba(0,0,0,.08)}
 .t-etiqueta{color:var(--texto-2);font-size:.9rem} .t-valor{font-size:1.6rem;font-weight:600;margin-top:4px}
 .t-nota{color:var(--texto-2);font-size:.8rem;margin-top:2px}
+.periodo{font-size:1rem;color:var(--texto-2);font-weight:600;margin:0 0 8px}
 .lienzo{position:relative;margin-bottom:16px} svg{width:100%;height:auto;display:block;font-size:12px}
 svg:focus{outline:2px solid var(--serie-1);outline-offset:4px}
 .rejilla{stroke:var(--rejilla);stroke-width:1} .base{stroke:var(--base);stroke-width:1}
@@ -178,10 +195,10 @@ td.n{text-align:right;font-variant-numeric:tabular-nums} .fila-prevision td{colo
 .vacio{background:var(--superficie);border-radius:12px;padding:20px}
 </style></head><body class="viz">
 <h1>Histórico - ${esc(cfg.estacion)}</h1>
-<p class="sub">${esc(NOTA)} Parte de hoy: <a href="parte-nieve-web">parte-nieve-web</a> · datos en JSON: <a href="parte-nieve-historico">parte-nieve-historico</a></p>
+<p class="sub">${esc(nota)} Parte de hoy: <a href="parte-nieve-web">parte-nieve-web</a> · datos en JSON: <a href="parte-nieve-historico">parte-nieve-historico</a></p>
 ${n ? `${tarjetas}<div class="lienzo">${svg}<div id="tip" role="status" aria-live="polite"></div></div>
 <details><summary>Ver los datos en tabla</summary>
-<table><thead><tr><th>Día</th><th>Tipo</th><th>Mín °C</th><th>Máx °C</th><th>Nieve cm</th><th>Racha km/h</th><th>Alertas</th></tr></thead>
+<table><thead><tr><th>Día</th><th>Tipo</th><th>Mín °C</th><th>Máx °C</th><th>Nieve cm (modelo)</th><th>Racha km/h</th><th>Precip. mm</th><th>Alertas</th></tr></thead>
 <tbody>${filas}</tbody></table></details>
 <script>
 (() => {
@@ -203,8 +220,9 @@ ${n ? `${tarjetas}<div class="lienzo">${svg}<div id="tip" role="status" aria-liv
     cruz.setAttribute('x1', x); cruz.setAttribute('x2', x); cruz.setAttribute('visibility', 'visible');
     tip.replaceChildren();
     const t = document.createElement('div'); t.className = 't'; t.textContent = d.f + ' · ' + d.t; tip.appendChild(t);
-    tip.appendChild(fila(css.getPropertyValue('--serie-1'), fmt(d.n) + ' cm', 'nieve'));
-    tip.appendChild(fila(css.getPropertyValue('--serie-1'), fmt(d.r) + ' km/h', 'racha'));
+    tip.appendChild(fila(css.getPropertyValue('--serie-1'), fmt(d.n) + ' cm', 'nieve (modelo)'));
+    tip.appendChild(fila(css.getPropertyValue('--serie-1'), fmt(d.r) + ' km/h', d.rm ? 'racha (modelo)' : 'racha'));
+    if (d.pr !== null) tip.appendChild(fila(css.getPropertyValue('--texto-2'), fmt(d.pr) + ' mm', 'precipitación'));
     tip.appendChild(fila(css.getPropertyValue('--serie-2'), fmt(d.b) + ' °C', 'máxima'));
     tip.appendChild(fila(css.getPropertyValue('--serie-1'), fmt(d.a) + ' °C', 'mínima'));
     if (d.al.length) { const a = document.createElement('div'); a.className = 'al'; a.textContent = '▲ ' + d.al.join('; '); tip.appendChild(a); }

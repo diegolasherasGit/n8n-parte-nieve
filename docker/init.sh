@@ -1,7 +1,8 @@
 #!/bin/sh
 # Servicio "n8n-init" de docker-compose: deja n8n listo antes de arrancarlo, sin pasos manuales.
 #   1. Crea/actualiza las credenciales: SMTP (variables SMTP_*, por defecto Mailpit), Anthropic
-#      (ANTHROPIC_API_KEY; sin clave se crea igualmente y el flujo no llama a la API) y PostgreSQL.
+#      (ANTHROPIC_API_KEY; sin clave se crea igualmente y el flujo no llama a la API), PostgreSQL y
+#      AEMET (AEMET_API_KEY, igual: sin clave no se usa).
 #   2. Importa el flujo (siempre con el mismo id, asi que se actualiza en vez de duplicarse).
 #   3. Lo publica, para que funcionen los webhooks y la ejecucion diaria.
 # Se ejecuta en cada "docker compose up": si cambias el flujo o el .env, basta con volver a lanzarlo.
@@ -26,6 +27,10 @@ const cred = [{
   id: 'PostgresParte001', name: 'PostgreSQL parte de nieve', type: 'postgres',
   data: { host: 'postgres', port: 5432, database: 'parte_nieve', user: 'parte_nieve',
           password: e.POSTGRES_PASSWORD, ssl: 'disable', allowUnauthorizedCerts: false },
+}, {
+  // AEMET OpenData pide la clave en la cabecera "api_key"
+  id: 'AemetParteNieve1', name: 'AEMET OpenData', type: 'httpHeaderAuth',
+  data: { name: 'api_key', value: e.AEMET_API_KEY || 'sin-clave' },
 }];
 require('fs').writeFileSync('/tmp/credencial.json', JSON.stringify(cred));
 "
@@ -40,7 +45,7 @@ reintentar() {
   return 1
 }
 
-echo "==> Credenciales: SMTP (${SMTP_HOST}:${SMTP_PORT}), Anthropic ($([ -n "${ANTHROPIC_API_KEY:-}" ] && echo 'con clave' || echo 'sin clave')), PostgreSQL"
+echo "==> Credenciales: SMTP (${SMTP_HOST}:${SMTP_PORT}), Anthropic ($([ -n "${ANTHROPIC_API_KEY:-}" ] && echo 'con clave' || echo 'sin clave')), PostgreSQL, AEMET ($([ -n "${AEMET_API_KEY:-}" ] && echo 'con clave' || echo 'sin clave'))"
 reintentar n8n import:credentials --input=/tmp/credencial.json
 rm -f /tmp/credencial.json
 

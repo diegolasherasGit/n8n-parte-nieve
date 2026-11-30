@@ -24,3 +24,10 @@ CREATE TABLE IF NOT EXISTS dia_meteo (
 ALTER TABLE dia_meteo DROP CONSTRAINT IF EXISTS dia_meteo_tipo_check;
 UPDATE dia_meteo SET tipo = 'estimado' WHERE tipo = 'registrado';
 ALTER TABLE dia_meteo ADD CONSTRAINT dia_meteo_tipo_check CHECK (tipo IN ('estimado', 'medido', 'previsto'));
+
+-- Migración (30-11-2026): mediciones de la estación de AEMET.
+--   precip_mm: precipitación medida (la estación no mide nieve; null si no hay medición)
+--   fuentes:   de dónde sale cada valor en los días medidos, p. ej. {"tmin": "estacion", "racha_kmh": "modelo"}
+--              (vacío = todo del modelo)
+ALTER TABLE dia_meteo ADD COLUMN IF NOT EXISTS precip_mm numeric(5,1);
+ALTER TABLE dia_meteo ADD COLUMN IF NOT EXISTS fuentes jsonb NOT NULL DEFAULT '{}';

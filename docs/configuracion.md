@@ -17,6 +17,8 @@ Todo tiene un valor por defecto. Para cambiar algo, copia `.env.example` como `.
 | `ANTHROPIC_API_KEY` | (vacía) | Clave de la API de Anthropic |
 | `IA_MODELO` | `claude-opus-5-5` | Modelo de Claude |
 | `OLLAMA_MODELO` | `qwen2.5:3b` | Modelo local de Ollama |
+| `AEMET_API_KEY` | (vacía) | Clave de AEMET OpenData: [mediciones reales](funcionamiento.md#mediciones-de-aemet-opcional) de la estación para los días pasados |
+| `AEMET_ESTACION` | `9445L` | Estación de AEMET (Formigal, Sarrios, 1800 m) |
 | `POSTGRES_PASSWORD` | `parte-nieve-demo` | Contraseña de la base de datos del histórico (solo accesible dentro de Docker) |
 | `N8N_USUARIO`, `N8N_CONTRASENA_HASH` | `demo@example.com`, hash de `ParteNieve-demo1` | Cuenta del editor de n8n |
 

@@ -5,6 +5,8 @@
 //     -> Configuracion -> Open-Meteo API -> Generar parte -> Preparar IA -> Generar respuesta
 //          -> Responder                                   (1.o: la pagina contesta ya, sin esperar a la IA)
 //          -> Preparar historico -> Guardar historico     (2.o: PostgreSQL, tabla dia_meteo)
+//               -> Preparar AEMET -> AEMET pedir -> AEMET datos -> Combinar AEMET -> Guardar AEMET
+//                  (con clave de AEMET, cada 6 h: mediciones de la estacion para los dias pasados)
 //          -> ¿Llamar a la IA? -> ¿Claude u Ollama? -> Claude API | Ollama local -> Validar IA
 //                              \-> (no) ------------------------------------------> Validar IA
 //             -> Preparar correo -> Enviar correo        (3.o: el correo ya lleva el resumen)
@@ -48,12 +50,22 @@ SELECT $1, f.fecha, f.tipo, f.tmin, f.tmax, f.nieve_cm, f.racha_kmh, f.alertas, 
 FROM jsonb_to_recordset($2::jsonb) AS f(fecha date, tipo text, tmin numeric, tmax numeric, nieve_cm numeric, racha_kmh numeric, alertas jsonb)
 ON CONFLICT (estacion, fecha) DO UPDATE SET
   tipo = EXCLUDED.tipo, tmin = EXCLUDED.tmin, tmax = EXCLUDED.tmax, nieve_cm = EXCLUDED.nieve_cm,
-  racha_kmh = EXCLUDED.racha_kmh, alertas = EXCLUDED.alertas, actualizado = now();`;
+  racha_kmh = EXCLUDED.racha_kmh, alertas = EXCLUDED.alertas, actualizado = now()
+WHERE dia_meteo.tipo <> 'medido';`; // un dia medido por la estacion no lo pisa el modelo
+// Dias medidos por AEMET (insertar o actualizar), con la precipitacion y de donde sale cada valor.
+const SQL_AEMET = `INSERT INTO dia_meteo (estacion, fecha, tipo, tmin, tmax, nieve_cm, racha_kmh, precip_mm, alertas, fuentes, actualizado)
+SELECT $1, f.fecha, f.tipo, f.tmin, f.tmax, f.nieve_cm, f.racha_kmh, f.precip_mm, f.alertas, f.fuentes, now()
+FROM jsonb_to_recordset($2::jsonb) AS f(fecha date, tipo text, tmin numeric, tmax numeric, nieve_cm numeric, racha_kmh numeric, precip_mm numeric, alertas jsonb, fuentes jsonb)
+ON CONFLICT (estacion, fecha) DO UPDATE SET
+  tipo = EXCLUDED.tipo, tmin = EXCLUDED.tmin, tmax = EXCLUDED.tmax, nieve_cm = EXCLUDED.nieve_cm,
+  racha_kmh = EXCLUDED.racha_kmh, precip_mm = EXCLUDED.precip_mm, alertas = EXCLUDED.alertas,
+  fuentes = EXCLUDED.fuentes, actualizado = now();`;
 // Los ultimos 30 dias y la prevision, en una sola fila (json_agg): asi nunca devuelve "cero filas" y las
 // fechas salen como texto (sin conversiones de zona horaria) y los numeros como numeros.
 const SQL_LEER = `SELECT coalesce(json_agg(json_build_object(
   'fecha', to_char(fecha, 'YYYY-MM-DD'), 'tipo', tipo, 'tmin', tmin::float8, 'tmax', tmax::float8,
-  'nieve_cm', nieve_cm::float8, 'racha_kmh', racha_kmh::float8, 'alertas', alertas) ORDER BY fecha), '[]'::json) AS dias
+  'nieve_cm', nieve_cm::float8, 'racha_kmh', racha_kmh::float8, 'precip_mm', precip_mm::float8,
+  'alertas', alertas, 'fuentes', fuentes) ORDER BY fecha), '[]'::json) AS dias
 FROM dia_meteo
 WHERE estacion = $1 AND fecha >= current_date - 30;`;
 const ES_HISTORICO_WEB = "$('Webhook historico web').isExecuted";
@@ -80,6 +92,23 @@ const wf = {
       credentials: POSTGRES, alwaysOutputData: true,
       // Si la base de datos falla, "Generar historico" muestra un aviso (503) en vez de un error de n8n.
       onError: 'continueRegularOutput' },
+    code('e1', 'Preparar AEMET', 'preparar_aemet.js', [2080, 350]),
+    // AEMET a veces tarda: 60 s y hasta 3 intentos (va despues de responder, nadie espera).
+    { parameters: { url: '={{ $json.url }}', authentication: 'genericCredentialType', genericAuthType: 'httpHeaderAuth',
+        options: { timeout: 60000 } },
+      id: 'e2', name: 'AEMET pedir', type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, position: [2340, 350],
+      credentials: { httpHeaderAuth: { id: 'AemetParteNieve1', name: 'AEMET OpenData' } },
+      retryOnFail: true, maxTries: 3, waitBetweenTries: 5000, onError: 'continueRegularOutput' },
+    // AEMET responde en dos pasos: la primera respuesta trae la direccion ("datos") de donde descargar los datos.
+    { parameters: { url: '={{ $json.datos }}', options: { timeout: 60000 } },
+      id: 'e3', name: 'AEMET datos', type: 'n8n-nodes-base.httpRequest', typeVersion: 4.2, position: [2600, 350],
+      retryOnFail: true, maxTries: 3, waitBetweenTries: 5000, onError: 'continueRegularOutput' },
+    code('e4', 'Combinar AEMET', 'combinar_aemet.js', [2860, 350]),
+    { parameters: {
+        operation: 'executeQuery', query: SQL_AEMET,
+        options: { queryReplacement: '={{ $json.estacion }},{{ JSON.stringify($json.filas) }}' } },
+      id: 'e5', name: 'Guardar AEMET', type: 'n8n-nodes-base.postgres', typeVersion: 2.8, position: [3120, 350],
+      credentials: POSTGRES, onError: 'continueRegularOutput' },
     code('h4', 'Generar historico', 'generar_historico.js', [780, 1000]),
     { parameters: {
         respondWith: 'text',
@@ -139,6 +168,7 @@ const wf = {
         options: { queryReplacement: '={{ $json.estacion }},{{ JSON.stringify($json.filas) }}' } },
       id: 'h2', name: 'Guardar historico', type: 'n8n-nodes-base.postgres', typeVersion: 2.8, position: [1820, 350],
       credentials: POSTGRES,
+      alwaysOutputData: true, // aunque el INSERT no devuelva filas, sigue a "Preparar AEMET"
       // Si la base de datos falla, el parte ya ha salido: no se corta la ejecucion (IA y correo siguen).
       onError: 'continueRegularOutput' },
     { parameters: {
@@ -170,6 +200,11 @@ const wf = {
       { node: 'Preparar historico', type: 'main', index: 0 },
       { node: '¿Llamar a la IA?', type: 'main', index: 0 } ]] },
     'Preparar historico': { main: [[{ node: 'Guardar historico', type: 'main', index: 0 }]] },
+    'Guardar historico': { main: [[{ node: 'Preparar AEMET', type: 'main', index: 0 }]] },
+    'Preparar AEMET': { main: [[{ node: 'AEMET pedir', type: 'main', index: 0 }]] },
+    'AEMET pedir': { main: [[{ node: 'AEMET datos', type: 'main', index: 0 }]] },
+    'AEMET datos': { main: [[{ node: 'Combinar AEMET', type: 'main', index: 0 }]] },
+    'Combinar AEMET': { main: [[{ node: 'Guardar AEMET', type: 'main', index: 0 }]] },
     'Webhook historico': { main: [[{ node: 'Configuracion historico', type: 'main', index: 0 }]] },
     'Webhook historico web': { main: [[{ node: 'Configuracion historico', type: 'main', index: 0 }]] },
     'Configuracion historico': { main: [[{ node: 'Leer historico', type: 'main', index: 0 }]] },

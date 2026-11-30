@@ -93,6 +93,8 @@ services:
       - ANTHROPIC_API_KEY=${ANTHROPIC_API_KEY:-}
       # Base de datos del histórico
       - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-parte-nieve-demo}
+      # Mediciones de la estación de AEMET (opcional): clave gratuita en opendata.aemet.es
+      - AEMET_API_KEY=${AEMET_API_KEY:-}
     volumes:
       - n8n_data:/home/node/.n8n
       - ./workflow_parte_nieve.json:/proyecto/workflow_parte_nieve.json:ro
@@ -143,6 +145,9 @@ services:
       - ANTHROPIC_CONFIGURADA=${ANTHROPIC_API_KEY:+true}
       - IA_MODELO=${IA_MODELO:-claude-opus-5-5}
       - OLLAMA_MODELO=${OLLAMA_MODELO:-qwen2.5:3b}
+      # Estación de AEMET para los días pasados. De la clave, n8n solo recibe si existe.
+      - AEMET_CONFIGURADA=${AEMET_API_KEY:+true}
+      - AEMET_ESTACION=${AEMET_ESTACION:-9445L}
 
 volumes:
   n8n_data:

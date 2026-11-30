@@ -50,7 +50,23 @@ Se comprobó que el flujo guarda y muestra los datos sin errores: los 33 días �
 | Nieve acumulada | 4,6 cm | 20,8 cm |
 | Racha máxima | 58,7 km/h | 85,7 km/h (habría sido alerta) |
 
-Los dos son modelos y en montaña discrepan sobre todo en nieve y viento; sin mediciones no se puede saber cuál acierta. Por eso los días pasados se presentan como **estimación**. El siguiente paso es usar las mediciones de la estación de AEMET de Formigal (9445L, 1800 m), que mide temperatura, racha y precipitación (no nieve).
+Los dos son modelos y en montaña discrepan sobre todo en nieve y viento. Por eso, sin mediciones, los días pasados se presentan como **estimación**.
+
+Con las **mediciones reales** de la estación de AEMET de Formigal (9445L, 1800 m) se pudo comprobar:
+- **Temperaturas:** los dos modelos aciertan bastante, con ~1 °C de error medio.
+- **Viento:** el 18 de noviembre la estación midió una racha de **81 km/h, que es alerta de viento**, y el modelo de previsión había dado 58,7 km/h. Con mediciones, el histórico la recoge.
+- **Nieve:** la estación no la mide. Mide la precipitación (268,7 mm en 28 días), pero con máximas de entre 5 y 11 °C esos días no se puede saber cuánta fue nieve.
+
+## Mediciones de AEMET (opcional)
+Con una clave gratuita de AEMET OpenData en el `.env` (`AEMET_API_KEY=...`, se pide en https://opendata.aemet.es/centrodedescargas/altaUsuario), el flujo pide a la estación los últimos 31 días y los días medidos pasan a tipo **medido**:
+- **Temperaturas y precipitación:** de la estación.
+- **Racha:** de la estación cuando ese día la midió (AEMET la da en m/s; se pasa a km/h). Si no la midió, la del modelo. La estación de Formigal estuvo sin datos de viento hasta el 16 de noviembre de 2026.
+- **Nieve:** siempre del modelo.
+- **Fuente de cada valor:** queda guardada en la columna `fuentes`. La página la muestra en cada tarjeta ("medida 12 de 30 días") y en la tabla, y cita "Fuente: AEMET".
+- **Alertas:** se recalculan con los valores medidos, y los datos del modelo **nunca sobrescriben** un día medido.
+- **Cuándo se pide:** después de responder y de guardar el modelo, con 60 s de tiempo límite y 3 intentos. Se pide cada 6 h si la última vez salió bien, o a los 30 minutos si falló. AEMET publica los datos diarios con unos 3 días de retraso, así que los últimos días siguen siendo estimación.
+- **Detalles de la API:** responde en dos pasos (primero da una dirección y luego los datos). Los datos llegan como texto (`text/plain`), con coma decimal y "Ip" para la precipitación inapreciable.
+- **La clave**, como las demás, solo la tiene la credencial de n8n que crea `n8n-init`.
 
 Se consulta en dos direcciones:
 - `GET /webhook/parte-nieve-historico` → **JSON**: los días, un resumen (nieve acumulada, racha máxima, temperatura más baja, días con alerta) y los umbrales.
@@ -85,6 +101,8 @@ src/preparar_correo.js  aviso por correo cuando hay alertas (nodo Code)
 src/preparar_ia.js      petición a la IA (Claude u Ollama) con salida estructurada y caché (nodo Code)
 src/validar_ia.js       validación de la respuesta de la IA (nodo Code)
 src/preparar_historico.js  días que se guardan en PostgreSQL (nodo Code)
+src/preparar_aemet.js      decide si pedir las mediciones de AEMET y prepara la petición (nodo Code)
+src/combinar_aemet.js      une las mediciones de AEMET con el modelo (nodo Code)
 src/generar_historico.js   página con gráfico (SVG) y JSON del histórico (nodo Code)
 docker/postgres/esquema.sql  tabla dia_meteo y migraciones (se aplica en cada arranque)
 tests/parte.test.js     tests (node:test)
