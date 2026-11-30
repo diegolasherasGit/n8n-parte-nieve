@@ -40,6 +40,15 @@ La consulta a Open-Meteo pide también los **30 días anteriores** (`past_days=3
 - La consulta es **parametrizada**: los valores van como parámetros (`$1`, `$2`), nunca pegados al SQL, e inserta o actualiza todos los días en una sola sentencia (`jsonb_to_recordset` + `ON CONFLICT`).
 - Los días pasados son datos del modelo de Open-Meteo, no mediciones de una estación meteorológica.
 
+Se consulta en dos direcciones:
+- `GET /webhook/parte-nieve-historico` → **JSON**: los días, un resumen (nieve acumulada, racha máxima, temperatura más baja, días con alerta) y los umbrales.
+- `GET /webhook/parte-nieve-historico-web` → **página** con cuatro cifras clave y tres gráficos pequeños con el mismo eje de fechas: nieve (barras), racha máxima y temperaturas mínima y máxima (líneas). Cada gráfico tiene su escala y su umbral de alerta (nunca dos escalas en un mismo gráfico). La previsión va sombreada y los días con alerta llevan un icono ▲, no solo color.
+  - Al pasar el ratón, o con las flechas del teclado, una línea vertical y un recuadro muestran todos los datos de ese día.
+  - Debajo hay una tabla con todos los datos, y la página tiene modo oscuro.
+  - El gráfico se genera en el propio flujo (`src/generar_historico.js`), en SVG y sin librerías. Los colores están validados para daltonismo, en claro y en oscuro.
+
+La lectura (`Leer histórico`) devuelve todos los días en **una sola fila** (`json_agg`), para no depender de cuántas filas haya, con las fechas como texto para evitar conversiones de zona horaria. Si la base de datos no responde, la página muestra un aviso y responde 503.
+
 ## Control de calidad de datos
 Antes de usar la respuesta de la API se valida: series completas, misma longitud y valores plausibles (p. ej. temperatura entre -50 y 45 °C). Si algo no cuadra, el flujo no lo usa y recurre a los datos de respaldo, indicándolo en la página.
 
@@ -64,6 +73,7 @@ src/preparar_correo.js  aviso por correo cuando hay alertas (nodo Code)
 src/preparar_ia.js      petición a la IA (Claude u Ollama) con salida estructurada y caché (nodo Code)
 src/validar_ia.js       validación de la respuesta de la IA (nodo Code)
 src/preparar_historico.js  días que se guardan en PostgreSQL (nodo Code)
+src/generar_historico.js   página con gráfico (SVG) y JSON del histórico (nodo Code)
 docker/postgres/esquema.sql  tabla dia_meteo (se crea sola el primer arranque)
 tests/parte.test.js     tests (node:test)
 tests/e2e.sh            prueba de extremo a extremo con docker compose

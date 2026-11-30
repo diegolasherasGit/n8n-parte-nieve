@@ -810,3 +810,78 @@ test('historico: nodo de PostgreSQL, consulta parametrizada y esquema', () => {
   }
   assert.ok(fs.readFileSync(path.join(__dirname, '..', 'docker', 'init.sh'), 'utf8').includes("id: 'PostgresParte001'"));
 });
+
+// ---------- pagina y JSON del historico ----------
+const DIAS_HIST = [
+  { fecha: '2026-11-28', tipo: 'registrado', tmin: -12.5, tmax: 1, nieve_cm: 15, racha_kmh: 40, alertas: ['NEVADA FUERTE (>= 10 cm)', 'FRÍO INTENSO (<= -10 °C)'] },
+  { fecha: '2026-11-29', tipo: 'registrado', tmin: -3, tmax: 4, nieve_cm: 0.4, racha_kmh: 75, alertas: ['VIENTO FUERTE: posible cierre de remontes (rachas >= 70 km/h)'] },
+  { fecha: '2026-11-30', tipo: 'previsto', tmin: -2, tmax: 6, nieve_cm: 0, racha_kmh: 30, alertas: [] },
+];
+const historicoCon = (json, env = {}) => ejecutarNodo('generar_historico.js', json, {}, {
+  nodos: { 'Configuracion historico': ejecutarNodo('configuracion.js', {}, {}, { env }) } });
+
+test('historico: JSON con resumen de los dias registrados (no de la prevision)', () => {
+  const r = historicoCon({ dias: DIAS_HIST });
+  assert.strictEqual(r.sinDatos, false);
+  assert.deepStrictEqual(r.historico.resumen, { dias: 2, nieve_total_cm: 15.4, racha_max_kmh: 75, temperatura_min_c: -12.5, dias_con_alerta: 2 });
+  assert.strictEqual(r.historico.dias.length, 3);
+  assert.deepStrictEqual(r.historico.umbrales, { nieve_cm: 10, racha_kmh: 70, frio_c: -10 });
+  assert.match(r.historico.nota, /no mediciones de una estación/);
+});
+
+test('historico: pagina con grafico, tarjetas, alertas con icono, prevision y tabla', () => {
+  const h = historicoCon({ dias: DIAS_HIST }).html;
+  assert.ok(h.includes('<svg id="grafico"'));
+  assert.ok(h.includes('15,4 cm') && h.includes('75 km/h') && h.includes('-12,5 °C'));
+  assert.strictEqual((h.match(/class="alerta"/g) || []).length, 2);   // dos dias con alerta: icono + leyenda
+  assert.ok(h.includes('▲ día con alerta'));
+  assert.ok(h.includes('class="prevision"') && h.includes('>Previsión<'));
+  assert.ok(h.includes('umbral 70') && h.includes('umbral 10 cm') && h.includes('umbral -10°'));
+  assert.ok(h.includes('Ver los datos en tabla') && (h.match(/<tr/g) || []).length === 4); // cabecera + 3 dias
+  assert.ok(h.includes('prefers-color-scheme:dark'));
+});
+
+test('historico: sin dias con alerta lo dice con texto', () => {
+  const h = historicoCon({ dias: [{ ...DIAS_HIST[2] }] }).html;
+  assert.ok(h.includes('Ningún día con alerta en el periodo.'));
+});
+
+test('historico: sin datos todavia, lo explica', () => {
+  const r = historicoCon({ dias: [] });
+  assert.strictEqual(r.historico.resumen, null);
+  assert.ok(r.html.includes('Todavía no hay datos guardados'));
+  assert.ok(!r.html.includes('<svg'));
+});
+
+test('historico: base de datos caida -> aviso y 503', () => {
+  const r = historicoCon({ error: 'connect ECONNREFUSED' });
+  assert.strictEqual(r.sinDatos, true);
+  assert.ok(r.html.includes('Histórico no disponible'));
+  assert.deepStrictEqual(r.historico, { error: 'no se ha podido leer la base de datos del histórico' });
+});
+
+test('historico: escapa los textos, tambien dentro del script del grafico', () => {
+  const r = historicoCon({ dias: [{ ...DIAS_HIST[0], alertas: ['</script><b>x'] }] }, { ESTACION: 'Mi <estación>' });
+  assert.ok(r.html.includes('Histórico - Mi &lt;estación&gt;'));
+  const script = r.html.slice(r.html.indexOf('<script>') + 8, r.html.lastIndexOf('</script>'));
+  assert.ok(!script.includes('</script>'), 'nada puede cerrar el script antes de tiempo');
+  assert.ok(!r.html.includes('<b>x'));
+});
+
+test('historico: nodos de consulta (SQL en una fila, siempre responde)', () => {
+  const wf = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'workflow_parte_nieve.json'), 'utf8'));
+  const nodo = n => wf.nodes.find(x => x.name === n);
+  const siguiente = n => wf.connections[n].main[0].map(c => c.node);
+  for (const w of ['Webhook historico', 'Webhook historico web']) assert.deepStrictEqual(siguiente(w), ['Configuracion historico']);
+  assert.deepStrictEqual(siguiente('Configuracion historico'), ['Leer historico']);
+  assert.deepStrictEqual(siguiente('Leer historico'), ['Generar historico']);
+  assert.deepStrictEqual(siguiente('Generar historico'), ['Responder historico']);
+  assert.strictEqual(nodo('Configuracion historico').parameters.jsCode, nodo('Configuracion').parameters.jsCode);
+  const leer = nodo('Leer historico');
+  assert.match(leer.parameters.query, /json_agg\(.*ORDER BY fecha\), '\[\]'::json\) AS dias/s);
+  assert.match(leer.parameters.query, /WHERE estacion = \$1 AND fecha >= current_date - 30/);
+  assert.strictEqual(leer.parameters.options.queryReplacement, '={{ $json.estacion }}');
+  assert.strictEqual(leer.onError, 'continueRegularOutput');
+  assert.strictEqual(leer.alwaysOutputData, true);
+  assert.strictEqual(nodo('Webhook historico web').parameters.path, 'parte-nieve-historico-web');
+});

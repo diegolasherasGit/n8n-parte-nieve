@@ -16,6 +16,8 @@
 // "Preparar correo" solo deja pasar la ejecucion diaria con alertas o el webhook de prueba.
 // "Responder" envia JSON o HTML segun el webhook. En la ejecucion programada no hay nadie esperando
 // respuesta y ese nodo no hace nada.
+// Historico (consulta): Webhook historico / Webhook historico web -> Configuracion historico ->
+//   Leer historico (PostgreSQL) -> Generar historico (pagina con grafico o JSON) -> Responder historico
 // "Enviar correo" y "Claude API" usan credenciales que crea docker/init.sh al arrancar (sin secretos aqui).
 const fs = require('fs');
 const leer = f => fs.readFileSync(`src/${f}`, 'utf8');
@@ -47,6 +49,14 @@ FROM jsonb_to_recordset($2::jsonb) AS f(fecha date, tipo text, tmin numeric, tma
 ON CONFLICT (estacion, fecha) DO UPDATE SET
   tipo = EXCLUDED.tipo, tmin = EXCLUDED.tmin, tmax = EXCLUDED.tmax, nieve_cm = EXCLUDED.nieve_cm,
   racha_kmh = EXCLUDED.racha_kmh, alertas = EXCLUDED.alertas, actualizado = now();`;
+// Los ultimos 30 dias y la prevision, en una sola fila (json_agg): asi nunca devuelve "cero filas" y las
+// fechas salen como texto (sin conversiones de zona horaria) y los numeros como numeros.
+const SQL_LEER = `SELECT coalesce(json_agg(json_build_object(
+  'fecha', to_char(fecha, 'YYYY-MM-DD'), 'tipo', tipo, 'tmin', tmin::float8, 'tmax', tmax::float8,
+  'nieve_cm', nieve_cm::float8, 'racha_kmh', racha_kmh::float8, 'alertas', alertas) ORDER BY fecha), '[]'::json) AS dias
+FROM dia_meteo
+WHERE estacion = $1 AND fecha >= current_date - 30;`;
+const ES_HISTORICO_WEB = "$('Webhook historico web').isExecuted";
 const POSTGRES = { postgres: { id: 'PostgresParte001', name: 'PostgreSQL parte de nieve' } };
 
 const wf = {
@@ -59,6 +69,25 @@ const wf = {
     webhook('b1', '9a3e5d72-1b8c-4f6e-a2d4-7c0b3e9f5a12', 'Webhook pagina web', 'parte-nieve-web', [0, 400]),
     webhook('p1', '3c8d1f64-7e2a-4b59-8f1d-6a0e2c4b9d33', 'Webhook probar correo', 'parte-nieve-probar-correo', [0, 600]),
     code('c1', 'Configuracion', 'configuracion.js', [260, 300]),
+    // Historico: su propia cadena (mismo codigo de configuracion)
+    webhook('w5', '5b2e9d18-6c4a-4f73-9e0b-8a1d3c7f2e64', 'Webhook historico', 'parte-nieve-historico', [0, 900]),
+    webhook('w6', 'e8c41a07-3d5f-4b26-a9e1-6f0b2d8c4a95', 'Webhook historico web', 'parte-nieve-historico-web', [0, 1100]),
+    code('c2', 'Configuracion historico', 'configuracion.js', [260, 1000]),
+    { parameters: {
+        operation: 'executeQuery', query: SQL_LEER,
+        options: { queryReplacement: '={{ $json.estacion }}' } },
+      id: 'h3', name: 'Leer historico', type: 'n8n-nodes-base.postgres', typeVersion: 2.8, position: [520, 1000],
+      credentials: POSTGRES, alwaysOutputData: true,
+      // Si la base de datos falla, "Generar historico" muestra un aviso (503) en vez de un error de n8n.
+      onError: 'continueRegularOutput' },
+    code('h4', 'Generar historico', 'generar_historico.js', [780, 1000]),
+    { parameters: {
+        respondWith: 'text',
+        responseBody: `={{ ${ES_HISTORICO_WEB} ? $json.html : JSON.stringify($json.historico, null, 2) }}`,
+        options: {
+          responseCode: '={{ $json.sinDatos ? 503 : 200 }}',
+          responseHeaders: { entries: [{ name: 'Content-Type', value: `={{ ${ES_HISTORICO_WEB} ? 'text/html; charset=utf-8' : 'application/json; charset=utf-8' }}` }] } } },
+      id: 'h5', name: 'Responder historico', type: 'n8n-nodes-base.respondToWebhook', typeVersion: 1.1, position: [1040, 1000] },
     { parameters: {
         url: 'https://api.open-meteo.com/v1/forecast', sendQuery: true,
         queryParameters: { parameters: [
@@ -141,6 +170,11 @@ const wf = {
       { node: 'Preparar historico', type: 'main', index: 0 },
       { node: '¿Llamar a la IA?', type: 'main', index: 0 } ]] },
     'Preparar historico': { main: [[{ node: 'Guardar historico', type: 'main', index: 0 }]] },
+    'Webhook historico': { main: [[{ node: 'Configuracion historico', type: 'main', index: 0 }]] },
+    'Webhook historico web': { main: [[{ node: 'Configuracion historico', type: 'main', index: 0 }]] },
+    'Configuracion historico': { main: [[{ node: 'Leer historico', type: 'main', index: 0 }]] },
+    'Leer historico': { main: [[{ node: 'Generar historico', type: 'main', index: 0 }]] },
+    'Generar historico': { main: [[{ node: 'Responder historico', type: 'main', index: 0 }]] },
     '¿Llamar a la IA?': { main: [
       [{ node: '¿Claude u Ollama?', type: 'main', index: 0 }],
       [{ node: 'Validar IA', type: 'main', index: 0 }] ] },

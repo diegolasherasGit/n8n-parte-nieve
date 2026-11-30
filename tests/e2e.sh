@@ -43,6 +43,17 @@ nuevos=$(( $(correos) - antes ))
 asunto=$(curl -s --max-time 10 "$MAILPIT/api/v1/messages" | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>console.log((JSON.parse(d).messages[0]||{}).Subject||''))")
 [[ "$nuevos" -eq 1 && "$asunto" == "[Prueba] Parte de nieve "* ]] && ok "Mailpit lo ha recibido: $asunto" || falla "Mailpit no ha recibido el correo ($nuevos nuevos)"
 
+echo "Histórico (PostgreSQL)"
+# El histórico se guarda después de responder al parte: se espera un poco a que esté
+for i in $(seq 1 20); do
+  hist=$(curl -s -w '\n%{http_code} %{content_type}' --max-time 30 "$N8N/webhook/parte-nieve-historico")
+  n=$(head -n -1 <<<"$hist" | node -e "let d='';process.stdin.on('data',c=>d+=c).on('end',()=>{try{console.log(JSON.parse(d).dias.length)}catch(e){console.log(0)}})")
+  [ "$n" -gt 0 ] && break; sleep 2
+done
+[[ "$hist" == *"200 application/json"* && "$n" -ge 30 ]] && ok "JSON del histórico con $n días (30 anteriores + previsión)" || falla "histórico JSON: $n días, $(tail -n1 <<<"$hist")"
+histweb=$(curl -s -w '\n%{http_code} %{content_type}' --max-time 30 "$N8N/webhook/parte-nieve-historico-web")
+[[ "$histweb" == *"200 text/html"* && "$histweb" == *'<svg id="grafico"'* ]] && ok "página del histórico con gráfico" || falla "página del histórico: $(tail -n1 <<<"$histweb")"
+
 echo "Editor de n8n"
 login() { curl -s -o /dev/null -w '%{http_code}' --max-time 10 -H 'Content-Type: application/json' -d "{\"emailOrLdapLoginId\":\"demo@example.com\",\"password\":\"$1\"}" "$N8N/rest/login"; }
 [ "$(login ParteNieve-demo1)" = 200 ] && ok "entra con la cuenta de demo" || falla "no entra con la cuenta de demo"
