@@ -38,7 +38,10 @@ Para pararlo: `docker compose down` (con `-v` borra también los datos).
 Todo es opcional y se activa en un `.env` (ver [Configuración](docs/configuracion.md)): la IA con Claude (`ANTHROPIC_API_KEY`) o gratis y en local con Ollama (`IA_PROVEEDOR=ollama` y `COMPOSE_PROFILES=ia-local`), las mediciones de AEMET (`AEMET_API_KEY`) y el envío de correos de verdad.
 
 ## Cómo funciona
-[![El flujo en el editor de n8n, organizado por carriles](docs/img/flujo_n8n.png)](docs/img/flujo_n8n.png?raw=true)
+El flujo en el editor de n8n, organizado por carriles con notas ([ver el flujo completo](docs/img/flujo_n8n.png?raw=true)):
+
+[![Carril 1 del flujo: disparadores, Open-Meteo, generar parte y respuesta](docs/img/flujo_1_parte.png)](docs/img/flujo_1_parte.png?raw=true)
+[![Carriles 2 y 3: histórico y AEMET; resumen con IA y correo, después de responder](docs/img/flujo_2_despues.png)](docs/img/flujo_2_despues.png?raw=true)
 
 1. **El parte.** Cada día a las 07:30, o por webhook, consulta Open-Meteo, calcula las alertas y **responde al momento**.
 2. **Histórico y AEMET.** Después de responder, guarda los días en PostgreSQL y, si hay clave, las mediciones de la estación de AEMET de Formigal.
